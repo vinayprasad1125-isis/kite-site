@@ -1223,38 +1223,20 @@ button { font: inherit; color: inherit; }
     0 0 0 1px rgba(255, 232, 194, 0.18);
   background:
     radial-gradient(ellipse 90% 80% at 32% 24%, #fff8df 0%, #ffdf9a 36%, #e3a854 74%, #9c6629 100%);
-  animation: winGlowPulse 7s ease-in-out infinite alternate;
 }
-.win-pane:nth-child(2) { animation-delay: -1.8s; }
-.win-pane:nth-child(3) { animation-delay: -3.4s; }
-.win-pane:nth-child(4) { animation-delay: -5.1s; }
 .win-pane::before {
   content: '';
   position: absolute;
-  inset: -20%;
-  background: linear-gradient(122deg, transparent 36%, rgba(255, 255, 255, 0.28) 46%, transparent 56%);
-  transform: translateX(-30%);
-  animation: winSheenDrift 9s ease-in-out infinite;
+  inset: 0;
+  background: linear-gradient(122deg, transparent 34%, rgba(255, 255, 255, 0.24) 46%, transparent 58%);
+  pointer-events: none;
 }
 .win-pane::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 75% 75%, rgba(45, 28, 12, 0.22) 0%, transparent 55%);
-  animation: winLeafDapple 6.5s ease-in-out infinite alternate;
-}
-@keyframes winGlowPulse {
-  0% { filter: brightness(0.92) saturate(0.96); }
-  50% { filter: brightness(1.06) saturate(1.06); }
-  100% { filter: brightness(0.96) saturate(1.0); }
-}
-@keyframes winSheenDrift {
-  0%, 100% { transform: translateX(-28%); opacity: 0.35; }
-  50% { transform: translateX(28%); opacity: 0.6; }
-}
-@keyframes winLeafDapple {
-  0% { transform: translate(0, 0) scale(1); opacity: 0.45; }
-  100% { transform: translate(-6px, 4px) scale(1.12); opacity: 0.72; }
+  background: radial-gradient(circle at 75% 78%, rgba(45, 28, 12, 0.20) 0%, transparent 58%);
+  pointer-events: none;
 }
 
 /* Soft, Edge-Free Animated Volumetric Sunrays + Dust Motes */
