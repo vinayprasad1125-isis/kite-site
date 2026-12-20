@@ -38,15 +38,15 @@
   <div class="bios-overlay" id="bios-overlay" role="dialog" aria-modal="true" aria-labelledby="bios-title" hidden>
     <div class="bios-screen mono">
       <div class="bios-header">
-        <span id="bios-title">GDG-CRCE BIOS SETUP UTILITY — SYNÉCHEIA v2.6</span>
+        <span id="bios-title">KITE BIOS SETUP UTILITY — SYNÉCHEIA v2.6</span>
         <button class="bios-close" id="bios-close" aria-label="Exit BIOS">[ESC] EXIT</button>
       </div>
       <div class="bios-body">
         <div class="bios-col">
           <h3>SYSTEM SUMMARY</h3>
-          <p><span>CHAPTER</span><b>GDG on Campus · CRCE</b></p>
-          <p><span>INSTITUTE</span><b>Fr. C. Rodrigues College of Engg.</b></p>
-          <p><span>LOCATION</span><b>Bandra (W), Mumbai 400050</b></p>
+          <p><span>CHAPTER</span><b>KITE</b></p>
+          <p><span>INSTITUTE</span><b>SRM Institute of Science &amp; Tech.</b></p>
+          <p><span>LOCATION</span><b>Ramapuram, Chennai 600089</b></p>
           <p><span>COUNCIL TERM</span><b>2026 — 2027</b></p>
           <p><span>ACTIVE_MEMBERS</span><b>24 BUILDERS (8 TEAMS)</b></p>
           <p><span>ARCHIVE_SPAN</span><b>2020 — 2026 (7 CHAPTERS)</b></p>
@@ -57,6 +57,7 @@
           <p><span>DESKTOP_ENV</span><b>SYNÉCHEIA_XP [READY]</b></p>
           <p><span>MEDIA_PIPELINE</span><b>IMAGEKIT_CDN [ONLINE]</b></p>
           <p><span>CRT_SHADER</span><b>SCANLINE_0.13 [ACTIVE]</b></p>
+          <p id="bios-secrets-line" hidden><span>SECRETS_FOUND</span><b id="bios-secrets-count">0</b></p>
           <div class="bios-tip">
             &gt; TIP: Press <b>[F2]</b> anytime to toggle BIOS.<br>
             &gt; TIP: Use <b>[ESC]</b> to return to archive.
@@ -67,7 +68,7 @@
         <span>↑↓ Select</span>
         <span>F10 Save &amp; Exit</span>
         <span>ESC Quit</span>
-        <span>© GDG CRCE 2026</span>
+        <span>© KITE SRM Ramapuram 2026</span>
       </div>
     </div>
   </div>
@@ -94,6 +95,20 @@
       <a href="#contact">Contact</a>
     </nav>
     <div class="nav-utils">
+      <button type="button" class="util-btn sound-btn mono" id="sound-toggle" aria-pressed="false"
+        aria-label="Enable sound effects (M)" title="Toggle Sound (M)">
+        <svg class="sound-ico sound-ico-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <svg class="sound-ico sound-ico-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <span class="sound-label" id="sound-label">OFF</span>
+      </button>
       <button class="util-btn mono" id="bios-open" title="System BIOS (F2)">BIOS</button>
       <button class="util-btn mono" id="fs-toggle" title="Toggle Fullscreen">⛶</button>
     </div>
@@ -106,7 +121,12 @@
         <!-- Turntable / Vinyl Record Player (revealed through KITE) -->
         <div class="turntable">
           <div class="vinyl-wrap">
-            <div class="vinyl-disc" id="vinyl-disc">
+            <!-- 33⅓ RPM Strobe Platter Ring + Interactive Pilot Lamp + Sling-Ring Portal -->
+            <div class="sling-portal" id="sling-portal" aria-hidden="true"></div>
+            <div class="platter-strobe" id="platter-strobe" aria-hidden="true"></div>
+            <button type="button" class="strobe-lamp" id="strobe-lamp" aria-label="Strobe lamp (tap 3x for club lights)" title="Strobe lamp"></button>
+
+            <div class="vinyl-disc" id="vinyl-disc" aria-label="Interactive vinyl record: drag to scratch, click grooves for chapters 1 to 3">
               <div class="vinyl-grooves"></div>
               <div class="vinyl-label label-1" id="vinyl-label-1">
                 <div class="label-ring mono">ABOUT US · ABOUT US · ABOUT US · ABOUT US ·</div>
@@ -120,7 +140,7 @@
             </div>
 
             <!-- Static-mounted, animated S-shaped studio tonearm positioned on the record -->
-            <div class="tonearm" id="tonearm" aria-hidden="true">
+            <div class="tonearm" id="tonearm">
               <svg class="tonearm-svg" viewBox="0 0 260 480" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <radialGradient id="ta-base-grad" cx="38%" cy="32%" r="68%">
@@ -166,9 +186,16 @@
                   <!-- Anti-skate dial -->
                   <circle cx="216" cy="128" r="10" fill="#2c3037" stroke="#7c828c" stroke-width="1.2" />
                   <line x1="216" y1="128" x2="222" y2="122" stroke="#f0f2f5" stroke-width="1.4" stroke-linecap="round" />
-                  <!-- Cueing lever -->
-                  <rect x="122" y="114" width="22" height="5" rx="2.5" transform="rotate(-32 122 114)" fill="#8c929c" />
-                  <circle cx="118" cy="118" r="4" fill="#d8dce2" />
+                  <!-- Interactive Cueing Lever (Pause / Resume) -->
+                  <g class="cue-lever" id="cue-lever" role="button" tabindex="0" aria-pressed="false" aria-label="Pause or resume turntable">
+                    <title>Cue Lever — Pause / Resume</title>
+                    <circle cx="128" cy="118" r="24" fill="transparent" />
+                    <circle class="cue-led" id="cue-led" cx="144" cy="130" r="3.2" fill="#34d399" />
+                    <g class="cue-arm" id="cue-arm">
+                      <rect x="116" y="114" width="28" height="6" rx="3" fill="#b4bac2" stroke="#2f3238" stroke-width="0.9" />
+                      <circle cx="114" cy="117" r="5.5" fill="#e6e9ee" stroke="#3c4047" stroke-width="1" />
+                    </g>
+                  </g>
                 </g>
 
                 <!-- Rotating arm assembly pivoted precisely at gimbal center (176, 86) -->
@@ -208,7 +235,8 @@
                     <!-- Cartridge nose + subtle warm accent stripe -->
                     <rect x="-9" y="42" width="18" height="14" rx="2" fill="#17191d" stroke="#454a52" stroke-width="1" />
                     <rect x="-6" y="49" width="12" height="3" rx="1" fill="#e67e22" />
-                    <!-- Glowing diamond stylus contact dot -->
+                    <!-- Glowing diamond stylus contact dot & pulse ring -->
+                    <circle class="stylus-pulse" id="stylus-pulse" cx="0" cy="57" r="4" fill="none" stroke="rgba(255, 224, 150, 0.85)" stroke-width="1.6" opacity="0" />
                     <circle cx="0" cy="57" r="2.2" fill="#fff6df" />
                     <circle cx="0" cy="57" r="5" fill="rgba(255, 224, 150, 0.35)" />
                   </g>
@@ -238,6 +266,12 @@
               </div>
             </div>
           </div>
+          <div class="turntable-hud mono" id="turntable-hud">
+            <button type="button" class="rpm-badge" id="rpm-badge" title="Click to cycle RPM speed (33⅓ / 45 / 78 / 16)"><i></i><b id="rpm-text">33⅓ RPM</b></button>
+            <span class="track-time" id="track-time">00:00 / 02:43</span>
+            <span class="hud-hint">DRAG TO SCRATCH · CLICK GROOVES FOR CH 1–3 · CUE TO PAUSE</span>
+          </div>
+          <audio id="turntable-audio" src="assets/turntable-song.mp3" preload="auto" loop></audio>
         </div>
 
         <!-- KITE Knockout Mask Layer -->
@@ -375,18 +409,21 @@
     </section>
 
     <!-- The archive workstation boots after the alleyway event wall. -->
-    <!-- Desktop Choreography: WMP Minimize -> the gdgbook -> Council -> XP Shutdown -> CRT Dot -->
+    <!-- Desktop Choreography: WMP Minimize -> the kitebook -> Council -> XP Shutdown -> CRT Dot -->
     <section class="xp-stage" id="desktop" aria-label="Windows XP Archive Desktop">
       <div class="xp-sticky">
         <div class="xp-desktop-bg" id="xp-desktop-bg">
           <!-- Left Desktop Icons -->
           <div class="xp-left-icons">
-            <button type="button" class="xp-d-icon" data-win="gdgbook" aria-label="Open the gdgbook"><span>🌐</span><small>the gdgbook</small></button>
+            <button type="button" class="xp-d-icon" data-win="kitebook" aria-label="Open the kitebook"><span>🌐</span><small>the kitebook</small></button>
             <button type="button" class="xp-d-icon" data-win="council" aria-label="Open Council 2026-27"><span>📁</span><small>Council 2026-27</small></button>
+            <button type="button" class="xp-d-icon" data-win="terminal" aria-label="Open Terminal.cmd"><span>⌘</span><small>Terminal.cmd</small></button>
+            <button type="button" class="xp-d-icon" data-win="readme" aria-label="Open ReadMe.txt"><span>📝</span><small>ReadMe.txt</small></button>
+            <button type="button" class="xp-d-icon" data-win="paint" aria-label="Open XP Paint"><span>🎨</span><small>XP Paint</small></button>
           </div>
 
           <!-- 1. Minimizing WMP Window -->
-          <div class="xp-choreo-win" id="win-wmp">
+          <div class="xp-choreo-win" id="win-wmp" data-win-key="wmp">
             <div class="wmp-titlebar">
               <span>🎞️ Windows Media Player — [KITE Street Archive.avi]</span>
               <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
@@ -394,67 +431,214 @@
             <div class="xp-wmp-preview mono">CAM-01 // ALLEYWAY ARCHIVE · MINIMIZING TO TASKBAR...</div>
           </div>
 
-          <!-- 2. the gdgbook (Internet Explorer) -->
-          <div class="xp-choreo-win" id="win-gdgbook">
+          <!-- 2. the kitebook (Internet Explorer with Live Address Bar) -->
+          <div class="xp-choreo-win" id="win-kitebook" data-win-key="kitebook">
             <div class="wmp-titlebar">
-              <span>🌐 GDG on Campus · CRCE — Microsoft Internet Explorer</span>
+              <span>🌐 the kitebook — Microsoft Internet Explorer</span>
               <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
             </div>
             <div class="ie-addressbar">
-              <span>Address</span>
-              <div class="ie-url">http://www.GDGFRCRCE.com/council_archive_2026</div>
-              <button class="ie-go">Go</button>
+              <label for="ie-url-input">Address</label>
+              <input type="text" class="ie-url" id="ie-url-input" value="http://www.kite-srm.com/kitebook" autocomplete="off" spellcheck="false" aria-label="Browser address bar">
+              <button type="button" class="ie-go" id="ie-go-btn">Go</button>
             </div>
-            <div class="gdgbook-body">
-              <div class="gdgbook-nav">
-                <strong>the<b>gdgbook</b></strong>
-                <span>online now · Welcome, KITE [ logout ]</span>
-              </div>
-              <div class="gdgbook-wall-head">▾ The Wall <span>3 posts</span></div>
-              <div class="gdgbook-post">
-                <p><b>GDG on Campus · CRCE</b> wrote on the wall</p>
-                <p>all of us together</p>
-                <div class="gdgbook-photo" style="background-image:url('https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/1.png?tr=f-auto,w-900,q-auto')"></div>
-              </div>
-              <div class="gdgbook-post">
-                <p><b>GDG on Campus · CRCE</b> posted a video</p>
-                <p>council, off the clock</p>
-                <div class="gdgbook-photo" style="background-image:url('https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/2.png?tr=f-auto,w-900,q-auto')"></div>
-              </div>
+            <div class="ie-quickbar">
+              <button type="button" data-ie-route="kitebook">kitebook</button>
+              <button type="button" data-ie-route="events">events</button>
+              <button type="button" data-ie-route="archive">archive</button>
+              <button type="button" data-ie-route="404">404 test</button>
             </div>
+            <div class="gdgbook-body" id="ie-viewport"></div>
           </div>
 
           <!-- 3. Council 2026-27 (Picture & Fax Viewer) -->
-          <div class="xp-choreo-win" id="win-council">
+          <div class="xp-choreo-win" id="win-council" data-win-key="council">
             <div class="wmp-titlebar">
               <span>📁 Council 2026-27</span>
               <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
             </div>
             <div class="ie-addressbar">
               <span>Address</span>
-              <div class="ie-url">C:\Documents and Settings\KITE\My Documents\My Pictures\Council 2026-27</div>
-              <button class="ie-go">Go</button>
+              <div class="ie-url">C:\Documents and Settings\KITE\My Pictures\Council 2026-27</div>
+              <button type="button" class="ie-go" id="council-refresh-btn">Go</button>
+            </div>
+            <div class="council-filter-bar" id="council-filters" role="group" aria-label="Filter council by domain">
+              <button type="button" class="c-pill active" data-domain="All">All</button>
+              <button type="button" class="c-pill" data-domain="Leadership">Leadership</button>
+              <button type="button" class="c-pill" data-domain="Technical">Technical</button>
+              <button type="button" class="c-pill" data-domain="Design">Design</button>
+              <button type="button" class="c-pill" data-domain="Events">Events</button>
+              <button type="button" class="c-pill" data-domain="Outreach">Outreach</button>
             </div>
             <div class="council-viewer">
               <div class="council-grid-wrap" id="xp-council-grid"></div>
               <aside class="council-details" id="xp-council-details">
                 <div class="details-head">Picture Details</div>
-                <div class="details-avatar" id="detail-avatar">01</div>
-                <h4 id="detail-name">Role 01</h4>
-                <small id="detail-post">Vice Chairperson</small>
+                <div class="details-avatar" id="detail-avatar">AM</div>
+                <h4 id="detail-name">Aarav Mehta</h4>
+                <small id="detail-post">Chairperson</small>
                 <div class="details-meta">
-                  <p><span>Name</span><b id="d-name">Role 01</b></p>
-                  <p><span>Post</span><b id="d-post">Vice Chairperson</b></p>
+                  <p><span>Name</span><b id="d-name">Aarav Mehta</b></p>
+                  <p><span>Post</span><b id="d-post">Chairperson</b></p>
                   <p><span>Council</span><b id="d-council">Senior Council</b></p>
-                  <p><span>Domains</span><b id="d-domain">Leadership</b></p>
-                  <p><span>Class</span><b id="d-class">TE COMPS</b></p>
+                  <p><span>Domain</span><b id="d-domain">Leadership</b></p>
+                  <p><span>Campus</span><b id="d-class">SRM Ramapuram</b></p>
                 </div>
                 <div class="details-about">
                   <span>About</span>
                   <p id="d-about">Building in the open and passing it on.</p>
                 </div>
+                <div class="details-socials" id="detail-socials">
+                  <a id="d-github" href="https://github.com" target="_blank" rel="noopener">GitHub ↗</a>
+                  <a id="d-linkedin" href="https://linkedin.com" target="_blank" rel="noopener">LinkedIn ↗</a>
+                  <a id="d-instagram" href="https://instagram.com" target="_blank" rel="noopener">IG ↗</a>
+                </div>
               </aside>
             </div>
+          </div>
+
+          <!-- 4. Terminal.cmd (Interactive Mini CLI) -->
+          <div class="xp-choreo-win xp-app-win" id="win-terminal" data-win-key="terminal">
+            <div class="wmp-titlebar">
+              <span>⌘ C:\WINDOWS\system32\Terminal.cmd</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="term-body mono" id="term-body">
+              <div class="term-output" id="term-output"></div>
+              <form class="term-input-row" id="term-form" autocomplete="off">
+                <label class="term-prompt" for="term-input">C:\KITE_SRM&gt;</label>
+                <input type="text" id="term-input" class="term-input" spellcheck="false" autocomplete="off" aria-label="Terminal command input">
+              </form>
+            </div>
+          </div>
+
+          <!-- 5. ReadMe.txt (Club Manifesto & Changelog) -->
+          <div class="xp-choreo-win xp-app-win" id="win-readme" data-win-key="readme">
+            <div class="wmp-titlebar">
+              <span>📝 ReadMe.txt — Notepad</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="notepad-menu"><span>File</span><span>Edit</span><span>Format</span><span>View</span><span>Help</span></div>
+            <pre class="notepad-body mono">========================================================
+  KITE · SRM INSTITUTE OF SCIENCE &amp; TECHNOLOGY, RAMAPURAM
+  SYNÉCHEIA XP — ARCHIVE README (v2.6)
+========================================================
+
+MANIFESTO
+---------
+"Synécheia: What continues, becomes greater."
+
+We carry forward the foundation built by every batch before
+us — turning curiosity into shipped projects, open-source
+tooling, workshops, and a community where every newcomer
+starts where the last council reached.
+
+HISTORY CHANGELOG (v2020 -> v2026)
+----------------------------------
+[v2020]  GENESIS — First small circle of builders meets
+         after hours on campus. First demo night launched.
+[v2021]  FUTURE FORGE — Expanded into dedicated tracks for
+         Web, Mobile, Cloud, and UI/UX design systems.
+[v2022]  PITCH PERFECT — Student startup launchpad &amp; idea
+         showcase draws mentors and alumni founders.
+[v2023]  WHAT IF? — Experimental build sprints, design jams,
+         and open-source contribution weeks begin.
+[v2024]  IDEA CAFE — Casual evening salons connecting
+         coders, designers, and storytellers.
+[v2025]  BIT N BUILD — 24-hour flagship collaborative build
+         marathons with campus-wide participation.
+[v2026]  UNPLUG &amp; SYNÉCHEIA XP — Full 24-member council,
+         8 active teams, living web archive launched.
+
+TIP: Open Start -> Terminal.cmd and type `help` to explore,
+or try XP Paint to leave your mark.
+========================================================</pre>
+          </div>
+
+          <!-- 6. XP Paint Easter Egg -->
+          <div class="xp-choreo-win xp-app-win" id="win-paint" data-win-key="paint">
+            <div class="wmp-titlebar">
+              <span>🎨 untitled - XP Paint</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="paint-toolbar">
+              <div class="paint-tools" role="group" aria-label="Paint tools">
+                <button type="button" class="p-tool active" data-tool="brush">Brush</button>
+                <button type="button" class="p-tool" data-tool="spray">Spray</button>
+                <button type="button" class="p-tool" data-tool="eraser">Eraser</button>
+              </div>
+              <div class="paint-sizes" role="group" aria-label="Brush size">
+                <button type="button" class="p-size" data-size="3">S</button>
+                <button type="button" class="p-size active" data-size="7">M</button>
+                <button type="button" class="p-size" data-size="14">L</button>
+              </div>
+              <div class="paint-swatches" id="paint-swatches" role="group" aria-label="Color palette"></div>
+              <div class="paint-actions">
+                <button type="button" id="paint-clear">Clear</button>
+                <button type="button" id="paint-save">Save PNG</button>
+              </div>
+            </div>
+            <div class="paint-canvas-wrap">
+              <canvas id="paint-canvas" width="900" height="460"></canvas>
+              <div class="clippy-toast" id="clippy-toast" hidden role="status">
+                <button type="button" class="balloon-close" id="clippy-close" aria-label="Dismiss Clippy">✕</button>
+                <span class="clippy-ico" aria-hidden="true">📎</span>
+                <p><b>Clippy says:</b> It looks like you're procrastinating on assignments. Need help?</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- XP Start Menu (Two-Pane Luna Style) -->
+          <div class="xp-start-menu" id="xp-start-menu" hidden>
+            <div class="xp-start-head">
+              <span class="xp-start-avatar" aria-hidden="true">K</span>
+              <div>
+                <strong>KITE OS</strong>
+                <small>SRM Ramapuram</small>
+              </div>
+            </div>
+            <div class="xp-start-body">
+              <div class="xp-start-left">
+                <button type="button" class="sm-item" data-open="kitebook"><span>🌐</span><div><b>the kitebook</b><small>Community wall &amp; IE browser</small></div></button>
+                <button type="button" class="sm-item" data-open="council"><span>📁</span><div><b>Council 2026-27</b><small>Senior &amp; Junior roster</small></div></button>
+                <button type="button" class="sm-item" data-open="terminal"><span>⌘</span><div><b>Terminal.cmd</b><small>Interactive KITE CLI</small></div></button>
+                <button type="button" class="sm-item" data-open="readme"><span>📝</span><div><b>ReadMe.txt</b><small>Manifesto &amp; v2020–26 log</small></div></button>
+                <button type="button" class="sm-item" data-open="paint"><span>🎨</span><div><b>XP Paint</b><small>Draw &amp; export artwork</small></div></button>
+              </div>
+              <div class="xp-start-right">
+                <button type="button" class="sm-link" data-jump="#events">Alleyway Events</button>
+                <button type="button" class="sm-link" data-jump="#what-we-do">Scrapbook Diary</button>
+                <button type="button" class="sm-link" data-jump="#about">Vinyl Turntable</button>
+                <hr>
+                <button type="button" class="sm-link" id="sm-bios">BIOS Setup (F2)</button>
+                <button type="button" class="sm-link" data-jump="#contact">Contact &amp; Map</button>
+              </div>
+            </div>
+            <div class="xp-start-foot">
+              <button type="button" class="sm-shutdown" id="sm-shutdown"><span>⏻</span> Turn Off Computer</button>
+            </div>
+          </div>
+
+          <!-- XP Calendar Popup -->
+          <div class="xp-calendar" id="xp-calendar" hidden aria-label="System date and calendar">
+            <div class="cal-head">
+              <strong id="cal-month-year">December 2026</strong>
+              <span class="mono" id="cal-live-time">00:00:00</span>
+            </div>
+            <div class="cal-weekdays mono"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+            <div class="cal-grid" id="cal-grid"></div>
+            <div class="cal-today" id="cal-today">Today</div>
+            <div class="cal-flavor mono" id="cal-flavor" hidden></div>
+          </div>
+
+          <!-- Confetti layer for Messi World Cup Easter Egg -->
+          <div class="xp-confetti" id="xp-confetti" aria-hidden="true"></div>
+
+          <!-- XP Tray Welcome Balloon Toast -->
+          <div class="xp-balloon" id="xp-balloon" hidden role="status">
+            <button type="button" class="balloon-close" id="balloon-close" aria-label="Dismiss tip">✕</button>
+            <strong>Welcome to KITE OS</strong>
+            <p>Click any icon, drag windows, or open <b>Start</b> to launch Terminal, ReadMe, or Paint!</p>
           </div>
 
           <!-- 4. XP Shutdown & Safe to Turn Off -->
@@ -471,13 +655,16 @@
 
           <!-- XP Taskbar -->
           <div class="xp-taskbar">
-            <button type="button" class="xp-start"><span>⊞</span> start</button>
-            <div class="xp-tasks">
+            <button type="button" class="xp-start" id="xp-start-btn" aria-expanded="false" aria-controls="xp-start-menu"><span>⊞</span> start</button>
+            <div class="xp-tasks" id="xp-tasks-bar">
               <button type="button" class="xp-task-btn" id="tb-wmp" data-win="wmp">🎞️ KITE Street Archive.avi</button>
-              <button type="button" class="xp-task-btn" id="tb-gdgbook" data-win="gdgbook">🌐 the gdgbook</button>
+              <button type="button" class="xp-task-btn" id="tb-kitebook" data-win="kitebook">🌐 the kitebook</button>
               <button type="button" class="xp-task-btn" id="tb-council" data-win="council">📁 Council 2026-27</button>
+              <button type="button" class="xp-task-btn" id="tb-terminal" data-win="terminal" hidden>⌘ Terminal.cmd</button>
+              <button type="button" class="xp-task-btn" id="tb-readme" data-win="readme" hidden>📝 ReadMe.txt</button>
+              <button type="button" class="xp-task-btn" id="tb-paint" data-win="paint" hidden>🎨 XP Paint</button>
             </div>
-            <div class="xp-tray mono" id="xp-clock">22:54</div>
+            <button type="button" class="xp-tray mono" id="xp-clock" aria-expanded="false" aria-controls="xp-calendar" title="Click for date & calendar">22:54</button>
           </div>
         </div>
         <div class="crt-beam" id="crt-beam" aria-hidden="true"></div>
@@ -550,6 +737,14 @@
                   <dt class="bios-key">Council Term</dt>
                   <dd class="bios-val">2026 - 27</dd>
                 </div>
+                <div class="bios-row bios-row-static bios-secret-row" id="bios-goat-row" hidden>
+                  <dt class="bios-key">GOAT_MODE</dt>
+                  <dd class="bios-val">ENABLED [8× BALLON D'OR]</dd>
+                </div>
+                <div class="bios-row bios-row-static bios-secret-row" id="bios-page-secrets-row" hidden>
+                  <dt class="bios-key">SECRETS_FOUND</dt>
+                  <dd class="bios-val" id="bios-page-secrets-count">0</dd>
+                </div>
               </dl>
             </div>
           </div>
@@ -584,6 +779,21 @@
   <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="script.js"></script>
+
+  <!-- Global Easter Egg Toast -->
+  <div class="egg-toast mono" id="egg-toast" hidden role="status" aria-live="polite"></div>
+
+  <!-- Harmless Retro Windows XP BSOD Overlay -->
+  <div class="xp-bsod mono" id="xp-bsod" hidden role="alertdialog" aria-label="Windows XP Blue Screen Easter Egg">
+    <div class="bsod-inner">
+      <p>A problem has been detected and Synécheia XP has been shut down to prevent excess aura from damaging your browser.</p>
+      <p class="bsod-code">KITE_TOO_MUCH_AURA</p>
+      <p>If this is the first time you've seen this Stop error screen, blame the developer who added 23 Easter eggs. If this screen appears again, follow these steps:</p>
+      <p>Check to make sure your coffee mug is properly filled. Ask your professor for 75% attendance. Try typing "messi", "thanos", or "chitti" in Terminal.cmd.</p>
+      <p class="bsod-tech">Technical information:<br><br>*** STOP: 0x0000KITE (0x00000010, 0x00003000, 0xDEADBEEF, 0x00000749)</p>
+      <p class="bsod-press">Press any key or click anywhere to return to Synécheia XP...</p>
+    </div>
+  </div>
 </body>
 
 </html>
