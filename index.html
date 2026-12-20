@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="GDG CRCE — a community of builders, learners and makers at Fr. CRCE Mumbai.">
+  <title>GDG CRCE — Synécheia XP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;1,500&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+  <!-- Cinematic Intro Loader -->
+  <div class="loader" id="loader" aria-live="polite">
+    <div class="loader-scanlines"></div>
+    <button class="skip" id="skip">SKIP &gt;&gt;</button>
+    <div class="loader-mark">
+      <span class="gdg-mark"><i></i><i></i><i></i><i></i></span>
+      <h1>Synécheia<sup>xp</sup></h1>
+      <em>GDG CRCE · ARCHIVE OS v2.6</em>
+      <div class="boot-log mono" id="boot-log">INITIALIZING KERNEL...</div>
+      <div class="progress"><b></b></div>
+    </div>
+    <div class="loader-foot mono">
+      <small>BEST VIEWED ON DESKTOP / FULLSCREEN</small>
+      <small id="load-pct">0%</small>
+    </div>
+  </div>
+
+  <!-- BIOS-Style Information Page Overlay -->
+  <div class="bios-overlay" id="bios-overlay" role="dialog" aria-modal="true" aria-labelledby="bios-title" hidden>
+    <div class="bios-screen mono">
+      <div class="bios-header">
+        <span id="bios-title">GDG-CRCE BIOS SETUP UTILITY — SYNÉCHEIA v2.6</span>
+        <button class="bios-close" id="bios-close" aria-label="Exit BIOS">[ESC] EXIT</button>
+      </div>
+      <div class="bios-body">
+        <div class="bios-col">
+          <h3>SYSTEM SUMMARY</h3>
+          <p><span>CHAPTER</span><b>GDG on Campus · CRCE</b></p>
+          <p><span>INSTITUTE</span><b>Fr. C. Rodrigues College of Engg.</b></p>
+          <p><span>LOCATION</span><b>Bandra (W), Mumbai 400050</b></p>
+          <p><span>COUNCIL TERM</span><b>2026 — 2027</b></p>
+          <p><span>ACTIVE_MEMBERS</span><b>24 BUILDERS (8 TEAMS)</b></p>
+          <p><span>ARCHIVE_SPAN</span><b>2020 — 2026 (7 CHAPTERS)</b></p>
+        </div>
+        <div class="bios-col">
+          <h3>BOOT &amp; RUNTIME</h3>
+          <p><span>SMOOTH_SCROLL</span><b>LENIS_MOMENTUM [ENABLED]</b></p>
+          <p><span>DESKTOP_ENV</span><b>SYNÉCHEIA_XP [READY]</b></p>
+          <p><span>MEDIA_PIPELINE</span><b>IMAGEKIT_CDN [ONLINE]</b></p>
+          <p><span>CRT_SHADER</span><b>SCANLINE_0.13 [ACTIVE]</b></p>
+          <div class="bios-tip">
+            &gt; TIP: Press <b>[F2]</b> anytime to toggle BIOS.<br>
+            &gt; TIP: Use <b>[ESC]</b> to return to archive.
+          </div>
+        </div>
+      </div>
+      <div class="bios-footer">
+        <span>↑↓ Select</span>
+        <span>F10 Save &amp; Exit</span>
+        <span>ESC Quit</span>
+        <span>© GDG CRCE 2026</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen / Device Guidance Toast -->
+  <div class="device-guidance mono" id="device-guidance" hidden>
+    <span>[!] BEST EXPERIENCED IN FULLSCREEN ON DESKTOP</span>
+    <button id="guidance-fs">ENTER FULLSCREEN</button>
+    <button id="guidance-dismiss" aria-label="Dismiss">✕</button>
+  </div>
+
+  <!-- Floating Navigation -->
+  <header class="nav">
+    <a class="brand" href="#home" aria-label="GDG CRCE home">
+      <span class="gdg-mark"><i></i><i></i><i></i><i></i></span>
+    </a>
+    <button class="menu-toggle" aria-label="Toggle navigation">☰</button>
+    <nav>
+      <a class="active" href="#home">Home</a>
+      <a href="#about">About</a>
+      <a href="#what-we-do">What We Do</a>
+      <a href="#desktop">Desktop</a>
+      <a href="#events">Events</a>
+      <a href="#contact">Contact</a>
+    </nav>
+    <div class="nav-utils">
+      <button class="util-btn mono" id="bios-open" title="System BIOS (F2)">BIOS</button>
+      <button class="util-btn mono" id="fs-toggle" title="Toggle Fullscreen">⛶</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Home -> About: KITE Knockout Zoom + Spinning Turntable Stage -->
+    <section class="story-stage" id="home" aria-label="Home and About">
+      <div class="story-sticky" id="about">
+        <!-- Turntable / Vinyl Record Player (revealed through KITE) -->
+        <div class="turntable">
+          <div class="vinyl-wrap">
+            <div class="vinyl-disc" id="vinyl-disc">
+              <div class="vinyl-grooves"></div>
+              <div class="vinyl-label label-1" id="vinyl-label-1">
+                <div class="label-ring mono">ABOUT US · ABOUT US · ABOUT US · ABOUT US ·</div>
+              </div>
+              <div class="vinyl-label label-2" id="vinyl-label-2">
+                <div class="label-ring mono">33⅓ RPM · WE BUILD · ANDROID · WEB · CLOUD ·</div>
+              </div>
+              <div class="vinyl-label label-3" id="vinyl-label-3">
+                <div class="label-ring mono">BUILD IN THE OPEN · TEACH WHAT WE LEARN · GIVE BACK ·</div>
+              </div>
+            </div>
+
+            <!-- Static-mounted, animated S-shaped studio tonearm positioned on the record -->
+            <div class="tonearm" id="tonearm" aria-hidden="true">
+              <svg class="tonearm-svg" viewBox="0 0 260 480" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <radialGradient id="ta-base-grad" cx="38%" cy="32%" r="68%">
+                    <stop offset="0%" stop-color="#3c3f45" />
+                    <stop offset="55%" stop-color="#1f2126" />
+                    <stop offset="100%" stop-color="#0d0e11" />
+                  </radialGradient>
+                  <radialGradient id="ta-ring-grad" cx="35%" cy="30%" r="70%">
+                    <stop offset="0%" stop-color="#f5f6f8" />
+                    <stop offset="40%" stop-color="#9aa0a8" />
+                    <stop offset="78%" stop-color="#4b4f56" />
+                    <stop offset="100%" stop-color="#22252a" />
+                  </radialGradient>
+                  <linearGradient id="ta-chrome" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#5e626a" />
+                    <stop offset="28%" stop-color="#eef0f3" />
+                    <stop offset="52%" stop-color="#c4c8cf" />
+                    <stop offset="78%" stop-color="#6b7078" />
+                    <stop offset="100%" stop-color="#2b2e33" />
+                  </linearGradient>
+                  <linearGradient id="ta-weight" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#24272c" />
+                    <stop offset="30%" stop-color="#8c929c" />
+                    <stop offset="55%" stop-color="#53575f" />
+                    <stop offset="85%" stop-color="#26292e" />
+                    <stop offset="100%" stop-color="#111216" />
+                  </linearGradient>
+                  <linearGradient id="ta-headshell" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#3d4047" />
+                    <stop offset="50%" stop-color="#1e2024" />
+                    <stop offset="100%" stop-color="#0b0c0f" />
+                  </linearGradient>
+                  <filter id="ta-shadow" x="-30%" y="-15%" width="160%" height="140%">
+                    <feDropShadow dx="-6" dy="14" stdDeviation="7" flood-color="#000000" flood-opacity="0.65" />
+                  </filter>
+                </defs>
+
+                <!-- Fixed gimbal mounting base (stays stationary while arm rotates) -->
+                <g class="ta-mount">
+                  <circle cx="176" cy="86" r="56" fill="url(#ta-base-grad)" stroke="#3e4249" stroke-width="2" />
+                  <circle cx="176" cy="86" r="46" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+                  <circle cx="176" cy="86" r="40" fill="#17191d" stroke="#50555e" stroke-width="1.5" />
+                  <!-- Anti-skate dial -->
+                  <circle cx="216" cy="128" r="10" fill="#2c3037" stroke="#7c828c" stroke-width="1.2" />
+                  <line x1="216" y1="128" x2="222" y2="122" stroke="#f0f2f5" stroke-width="1.4" stroke-linecap="round" />
+                  <!-- Cueing lever -->
+                  <rect x="122" y="114" width="22" height="5" rx="2.5" transform="rotate(-32 122 114)" fill="#8c929c" />
+                  <circle cx="118" cy="118" r="4" fill="#d8dce2" />
+                </g>
+
+                <!-- Rotating arm assembly pivoted precisely at gimbal center (176, 86) -->
+                <g class="tonearm-pivot" id="tonearm-pivot" filter="url(#ta-shadow)">
+                  <!-- Rear counterweight stub & knurled weight -->
+                  <rect x="169" y="18" width="14" height="58" rx="4" fill="url(#ta-chrome)" />
+                  <rect x="152" y="20" width="48" height="30" rx="5" fill="url(#ta-weight)" stroke="#1b1d21" stroke-width="1" />
+                  <rect x="152" y="42" width="48" height="8" rx="2" fill="#2a2d33" />
+                  <line x1="158" y1="24" x2="158" y2="40" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <line x1="166" y1="24" x2="166" y2="40" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <line x1="176" y1="24" x2="176" y2="40" stroke="rgba(255,255,255,0.32)" stroke-width="1.5" />
+                  <line x1="186" y1="24" x2="186" y2="40" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+                  <line x1="194" y1="24" x2="194" y2="40" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+
+                  <!-- Classic S-shaped brushed chrome tonearm tube -->
+                  <path d="M 176 92 C 178 168, 198 214, 188 268 C 179 314, 146 338, 128 380"
+                    stroke="url(#ta-chrome)" stroke-width="11" stroke-linecap="round" fill="none" />
+                  <path d="M 174 96 C 176 168, 195 214, 186 266 C 177 312, 145 336, 127 377"
+                    stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-linecap="round" fill="none" />
+
+                  <!-- Collared headshell coupling nut -->
+                  <rect x="117" y="368" width="18" height="10" rx="2" transform="rotate(24 126 373)"
+                    fill="#9aa0a8" stroke="#2f3238" stroke-width="1" />
+
+                  <!-- Headshell & cartridge assembly -->
+                  <g transform="translate(122 378) rotate(26)">
+                    <!-- Finger lift lever -->
+                    <path d="M 14 20 L 29 22 C 33 22 34 25 32 27 L 26 27" stroke="#d0d4da" stroke-width="2.4" stroke-linecap="round" fill="none" />
+                    <!-- Headshell body -->
+                    <rect x="-12" y="0" width="24" height="44" rx="4" fill="url(#ta-headshell)" stroke="#626872" stroke-width="1.2" />
+                    <!-- Weight cutout slots -->
+                    <rect x="-7" y="10" width="4" height="14" rx="1.5" fill="#090a0c" />
+                    <rect x="3" y="10" width="4" height="14" rx="1.5" fill="#090a0c" />
+                    <!-- Mounting screws -->
+                    <circle cx="-5" cy="31" r="2" fill="#c5c9d0" />
+                    <circle cx="5" cy="31" r="2" fill="#c5c9d0" />
+                    <!-- Cartridge nose + subtle warm accent stripe -->
+                    <rect x="-9" y="42" width="18" height="14" rx="2" fill="#17191d" stroke="#454a52" stroke-width="1" />
+                    <rect x="-6" y="49" width="12" height="3" rx="1" fill="#e67e22" />
+                    <!-- Glowing diamond stylus contact dot -->
+                    <circle cx="0" cy="57" r="2.2" fill="#fff6df" />
+                    <circle cx="0" cy="57" r="5" fill="rgba(255, 224, 150, 0.35)" />
+                  </g>
+
+                  <!-- Top gimbal pivot cap & screws -->
+                  <circle cx="176" cy="86" r="28" fill="url(#ta-ring-grad)" stroke="#23262b" stroke-width="1.5" />
+                  <circle cx="176" cy="86" r="18" fill="#1e2025" stroke="#858b94" stroke-width="1.2" />
+                  <circle cx="176" cy="86" r="7" fill="url(#ta-ring-grad)" />
+                  <rect x="147" y="83" width="8" height="6" rx="1.5" fill="#b4b9c2" />
+                  <rect x="197" y="83" width="8" height="6" rx="1.5" fill="#b4b9c2" />
+                </g>
+              </svg>
+            </div>
+            <!-- Static center text that transitions across the 3 chapters -->
+            <div class="vinyl-copy" id="vinyl-copy">
+              <div class="v-chapter active" data-ch="1">
+                <h2>Synécheia:</h2>
+                <p>WHAT CONTINUES,<br>BECOMES GREATER.</p>
+              </div>
+              <div class="v-chapter" data-ch="2">
+                <p class="v-quote">TO CARRY FORWARD THE FOUNDATION BUILT BY THOSE BEFORE US, TRANSFORMING THEIR LEGACY
+                  INTO COLLECTIVE MOMENTUM AS WE LEARN, BUILD, AND SHAPE WHAT COMES NEXT.</p>
+              </div>
+              <div class="v-chapter" data-ch="3">
+                <p class="v-quote">TO BUILD IN THE OPEN, TO TEACH WHAT WE LEARN, AND TO LEAVE THIS COMMUNITY FURTHER
+                  ALONG THAN WE FOUND IT — SO EVERY BATCH BEGINS WHERE THE LAST ONE REACHED.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KITE Knockout Mask Layer -->
+        <div class="kite-mask-layer" id="kite-mask-layer">
+          <svg class="kite-svg" id="kite-svg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <mask id="kite-knockout">
+                <rect width="1200" height="600" fill="white" />
+                <text x="600" y="340" text-anchor="middle" dominant-baseline="middle"
+                  font-family="'DM Sans', sans-serif" font-weight="800" font-size="250" letter-spacing="18"
+                  fill="black">KITE</text>
+              </mask>
+            </defs>
+            <rect width="1200" height="600" fill="#050505" mask="url(#kite-knockout)" />
+          </svg>
+          <div class="scroll-cue mono" id="scroll-cue">SCROLL TO EXPLORE ↓</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="diary-stage" id="what-we-do" aria-label="What we do, a scrollable spiral diary">
+      <div class="diary-sticky">
+        <div class="diary-book">
+          <div class="diary-spiral" aria-hidden="true"></div>
+          <div class="diary-pages" id="diary-pages">
+            <!-- Page 1: Technical -->
+            <article class="diary-page" data-page="0" style="z-index: 4;">
+              <div class="page-polaroid">
+                <div class="washi-tape top-left"></div>
+                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/6.png?tr=f-auto,w-800,q-auto" alt="Innovation in Action">
+                <span>Innovation in Action</span>
+                <div class="sticker">💾</div>
+              </div>
+              <div class="page-content">
+                <h2 class="diary-title">Technical</h2>
+                <p class="diary-desc"><mark>Scalable web, mobile, and cloud solutions built with React, Node.js, Flutter, and modern DevOps, engineered for performance and digital transformation.</mark></p>
+                <div class="page-photos">
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/2.png?tr=f-auto,w-700,q-auto" alt="Build"></div>
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/1.png?tr=f-auto,w-700,q-auto" alt="Session"></div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Page 2: Design -->
+            <article class="diary-page" data-page="1" style="z-index: 3;">
+              <div class="page-polaroid">
+                <div class="washi-tape top-left blue"></div>
+                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/4.png?tr=f-auto,w-800,q-auto" alt="Creativity in Motion">
+                <span>Creativity in Motion</span>
+                <div class="sticker">🎨</div>
+              </div>
+              <div class="page-content">
+                <h2 class="diary-title">Design</h2>
+                <p class="diary-desc"><mark class="blue">Intuitive interfaces, compelling visuals — designed with Figma, Adobe Creative Suite, and design thinking to create experiences users love.</mark></p>
+                <div class="page-photos">
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/5.png?tr=f-auto,w-700,q-auto" alt="Design"></div>
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/7.png?tr=f-auto,w-700,q-auto" alt="Studio"></div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Page 3: Community -->
+            <article class="diary-page" data-page="2" style="z-index: 2;">
+              <div class="page-polaroid">
+                <div class="washi-tape top-left"></div>
+                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/7.png?tr=f-auto,w-800,q-auto" alt="Built on Connection">
+                <span>Built on Connection</span>
+                <div class="sticker">🌍</div>
+              </div>
+              <div class="page-content">
+                <h2 class="diary-title">Community</h2>
+                <p class="diary-desc"><mark>Organizing workshops, hackathons and tech talks that foster innovation and collaboration among tech enthusiasts.</mark></p>
+                <div class="page-photos">
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/1.png?tr=f-auto,w-700,q-auto" alt="Community"></div>
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/3.png?tr=f-auto,w-700,q-auto" alt="Talks"></div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Page 4: Entrepreneurship -->
+            <article class="diary-page" data-page="3" style="z-index: 1;">
+              <div class="page-polaroid">
+                <div class="washi-tape top-left blue"></div>
+                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/3.png?tr=f-auto,w-800,q-auto" alt="From Vision to Venture">
+                <span>From Vision to Venture</span>
+                <div class="sticker">📢</div>
+              </div>
+              <div class="page-content">
+                <h2 class="diary-title">Entrepreneurship</h2>
+                <p class="diary-desc"><mark class="blue">Fostering entrepreneurial thinking through startup launchpads, networking with founders and investors, rapid prototyping, and hands-on experiences.</mark></p>
+                <div class="page-photos">
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/2.png?tr=f-auto,w-700,q-auto" alt="Pitch"></div>
+                  <div class="photo-card"><div class="washi-tape"></div><img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/5.png?tr=f-auto,w-700,q-auto" alt="Launch"></div>
+                </div>
+              </div>
+            </article>
+          </div>
+          <div class="diary-indicator mono" id="diary-indicator">PAGE 01 / 04 · SCROLL TO FLIP</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Events: 3D Scrollable Alleyway Wall (Full Viewport) -->
+    <section class="alley-stage" id="events" aria-label="The Event Archive — 3D Alleyway Wall">
+      <div class="alley-sticky">
+        <div class="wmp-frame">
+          <div class="wmp-body">
+            <div class="alley-hud-top mono">
+              <span class="cam-badge">● CAM-01 // ALLEYWAY WALL</span>
+              <span class="cam-rec">REC [●] SP 08:94:26 · STREET ARCHIVE</span>
+            </div>
+
+            <div class="alley-viewport" id="alley-viewport">
+              <div class="alley-camera" id="alley-camera">
+                <div class="alley-world" id="alley-world">
+                  <div class="alley-wall" id="alley-wall"></div>
+                  <div class="alley-sidewalk"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="alley-hud-bottom">
+              <div class="alley-caption">
+                <span class="alley-count mono"><b id="event-number">01</b> / 07</span>
+                <div>
+                  <strong id="event-title">GENESIS</strong>
+                  <p class="mono" id="event-desc">WHERE LEGACIES FIND THEIR FIRST CHAPTER</p>
+                </div>
+              </div>
+              <div class="alley-minimap" id="alley-minimap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- The archive workstation boots after the alleyway event wall. -->
+    <!-- Desktop Choreography: WMP Minimize -> the gdgbook -> Council -> XP Shutdown -> CRT Dot -->
+    <section class="xp-stage" id="desktop" aria-label="Windows XP Archive Desktop">
+      <div class="xp-sticky">
+        <div class="xp-desktop-bg" id="xp-desktop-bg">
+          <!-- Left Desktop Icons -->
+          <div class="xp-left-icons">
+            <button type="button" class="xp-d-icon" data-win="gdgbook" aria-label="Open the gdgbook"><span>🌐</span><small>the gdgbook</small></button>
+            <button type="button" class="xp-d-icon" data-win="council" aria-label="Open Council 2026-27"><span>📁</span><small>Council 2026-27</small></button>
+          </div>
+
+          <!-- 1. Minimizing WMP Window -->
+          <div class="xp-choreo-win" id="win-wmp">
+            <div class="wmp-titlebar">
+              <span>🎞️ Windows Media Player — [KITE Street Archive.avi]</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="xp-wmp-preview mono">CAM-01 // ALLEYWAY ARCHIVE · MINIMIZING TO TASKBAR...</div>
+          </div>
+
+          <!-- 2. the gdgbook (Internet Explorer) -->
+          <div class="xp-choreo-win" id="win-gdgbook">
+            <div class="wmp-titlebar">
+              <span>🌐 GDG on Campus · CRCE — Microsoft Internet Explorer</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="ie-addressbar">
+              <span>Address</span>
+              <div class="ie-url">http://www.GDGFRCRCE.com/council_archive_2026</div>
+              <button class="ie-go">Go</button>
+            </div>
+            <div class="gdgbook-body">
+              <div class="gdgbook-nav">
+                <strong>the<b>gdgbook</b></strong>
+                <span>online now · Welcome, KITE [ logout ]</span>
+              </div>
+              <div class="gdgbook-wall-head">▾ The Wall <span>3 posts</span></div>
+              <div class="gdgbook-post">
+                <p><b>GDG on Campus · CRCE</b> wrote on the wall</p>
+                <p>all of us together</p>
+                <div class="gdgbook-photo" style="background-image:url('https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/1.png?tr=f-auto,w-900,q-auto')"></div>
+              </div>
+              <div class="gdgbook-post">
+                <p><b>GDG on Campus · CRCE</b> posted a video</p>
+                <p>council, off the clock</p>
+                <div class="gdgbook-photo" style="background-image:url('https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/2.png?tr=f-auto,w-900,q-auto')"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Council 2026-27 (Picture & Fax Viewer) -->
+          <div class="xp-choreo-win" id="win-council">
+            <div class="wmp-titlebar">
+              <span>📁 Council 2026-27</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="ie-addressbar">
+              <span>Address</span>
+              <div class="ie-url">C:\Documents and Settings\KITE\My Documents\My Pictures\Council 2026-27</div>
+              <button class="ie-go">Go</button>
+            </div>
+            <div class="council-viewer">
+              <div class="council-grid-wrap" id="xp-council-grid"></div>
+              <aside class="council-details" id="xp-council-details">
+                <div class="details-head">Picture Details</div>
+                <div class="details-avatar" id="detail-avatar">01</div>
+                <h4 id="detail-name">Role 01</h4>
+                <small id="detail-post">Vice Chairperson</small>
+                <div class="details-meta">
+                  <p><span>Name</span><b id="d-name">Role 01</b></p>
+                  <p><span>Post</span><b id="d-post">Vice Chairperson</b></p>
+                  <p><span>Council</span><b id="d-council">Senior Council</b></p>
+                  <p><span>Domains</span><b id="d-domain">Leadership</b></p>
+                  <p><span>Class</span><b id="d-class">TE COMPS</b></p>
+                </div>
+                <div class="details-about">
+                  <span>About</span>
+                  <p id="d-about">Building in the open and passing it on.</p>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <!-- 4. XP Shutdown & Safe to Turn Off -->
+          <div class="xp-shutdown-screen" id="win-shutdown">
+            <div class="shutdown-box" id="shutdown-box">
+              <div class="shutdown-head">Turn off computer</div>
+              <div class="shutdown-msg">Shutting down Synécheia XP...</div>
+            </div>
+            <div class="safe-turnoff" id="safe-turnoff">
+              <p>It is now safe to turn off your computer.</p>
+              <small>Everything after this point is happening now.</small>
+            </div>
+          </div>
+
+          <!-- XP Taskbar -->
+          <div class="xp-taskbar">
+            <button type="button" class="xp-start"><span>⊞</span> start</button>
+            <div class="xp-tasks">
+              <button type="button" class="xp-task-btn" id="tb-wmp" data-win="wmp">🎞️ KITE Street Archive.avi</button>
+              <button type="button" class="xp-task-btn" id="tb-gdgbook" data-win="gdgbook">🌐 the gdgbook</button>
+              <button type="button" class="xp-task-btn" id="tb-council" data-win="council">📁 Council 2026-27</button>
+            </div>
+            <div class="xp-tray mono" id="xp-clock">22:54</div>
+          </div>
+        </div>
+        <div class="crt-beam" id="crt-beam" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <div class="heaven-light" id="heaven-light" aria-hidden="true">
+      <div class="heaven-rays"></div>
+      <div class="heaven-core"></div>
+    </div>
+
+    <section class="bios-page" id="contact" aria-label="KITE BIOS Setup Utility">
+      <div class="bios-frame">
+        <div class="bios-badge" aria-hidden="true">
+          <span class="gdg-mark"><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <header class="bios-page-header">
+          <h2>KITE BIOS SETUP UTILITY</h2>
+        </header>
+
+        <div class="bios-page-grid">
+          <div class="bios-col bios-col-left">
+            <div class="bios-section">
+              <h3 class="bios-section-title">Contact Us</h3>
+              <ul class="bios-list">
+                <li>
+                  <a class="bios-row" href="mailto:kite.srmrmp@gmail.com">
+                    <span class="bios-key">E-Mail Address</span>
+                    <span class="bios-val">[kite.srmrmp@gmail.com]</span>
+                  </a>
+                </li>
+                <li>
+                  <a class="bios-row" href="https://instagram.com/kite_srmrmp" target="_blank" rel="noopener">
+                    <span class="bios-key">Instagram</span>
+                    <span class="bios-val">[instagram.com/kite_srmrmp]</span>
+                  </a>
+                </li>
+                <li>
+                  <a class="bios-row" href="https://linkedin.com/company/kite-srmrmp" target="_blank" rel="noopener">
+                    <span class="bios-key">LinkedIn</span>
+                    <span class="bios-val">[linkedin.com/company/kite-srmrmp]</span>
+                  </a>
+                </li>
+                <li>
+                  <a class="bios-row" href="https://kite-srm-25-26.vercel.app" target="_blank" rel="noopener">
+                    <span class="bios-key">Previous Council</span>
+                    <span class="bios-val">[kite-srm-25-26.vercel.app]</span>
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div class="bios-section">
+              <h3 class="bios-section-title">System Information</h3>
+              <dl class="bios-dl">
+                <div class="bios-row bios-row-static">
+                  <dt class="bios-key">Chapter</dt>
+                  <dd class="bios-val">KITE</dd>
+                </div>
+                <div class="bios-row bios-row-static">
+                  <dt class="bios-key">Institute</dt>
+                  <dd class="bios-val">SRM Institute of Science and Technology</dd>
+                </div>
+                <div class="bios-row bios-row-static">
+                  <dt class="bios-key">Location</dt>
+                  <dd class="bios-val">Bharathi Salai, Ramapuram, Chennai – 600 089, Tamil Nadu, India</dd>
+                </div>
+                <div class="bios-row bios-row-static">
+                  <dt class="bios-key">Council Term</dt>
+                  <dd class="bios-val">2026 - 27</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="bios-col bios-col-right">
+            <h3 class="bios-map-title">Location Map</h3>
+            <div class="bios-map-wrap">
+              <a class="bios-map-open"
+                href="https://www.google.com/maps/search/?api=1&amp;query=SRM+Institute+of+Science+and+Technology+Ramapuram+Campus+Bharathi+Salai+Chennai+600089"
+                target="_blank" rel="noopener">Show in Maps ↗</a>
+
+              <div id="bios-map" class="bios-map-canvas"
+                aria-label="Interactive map of SRM Institute of Science and Technology, Ramapuram Campus"></div>
+
+              <button type="button" class="bios-map-toggle" id="bios-map-toggle" aria-pressed="false"
+                aria-label="Switch to satellite imagery">
+                <span class="bios-map-toggle-swatch" aria-hidden="true"></span>
+                <span id="bios-map-toggle-label">Satellite</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="bios-page-footer">
+          <p class="bios-font-credit">Web437 IBM BIOS font : VileR · CC BY-SA 4.0 · int10h.org</p>
+          <p class="bios-copyright">© All rights reserved by KITE</p>
+        </footer>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="script.js"></script>
+</body>
+
+</html>
