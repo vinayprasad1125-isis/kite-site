@@ -1,0 +1,252 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// KITE SRM Ramapuram static clubsite backend (Firebase Auth Anonymous + Cloud Firestore).
+// Note: Public read is explicitly enabled for clubsite feed/wall/leaderboard collections.
+// None of these collections store PII (emails, phone numbers, addresses).
+//
+// Collection: kitebook_posts
+// Document ID: auto-generated postId
+// Fields:
+//   - author: string (required, immutable, trimmed non-empty, 1..32 chars) - display handle
+//   - text: string (required, immutable, trimmed non-empty, 1..140 chars) - post body
+//   - img: string (optional, immutable, 0..300 chars; empty string or https:// URL) - poster URL
+//   - likes: int (required, must be 0 on create, >= 0, +/-1 only via likes subcollection tx) - counter
+//   - uid: string (required, immutable, 1..128 chars, must equal request.auth.uid on create) - creator UID
+//   - createdAt: timestamp (required, immutable, must equal request.time on create) - server timestamp
+//
+// Subcollection: kitebook_posts/{postId}/likes
+// Document ID: {uid} (Firebase Auth UID of the user who liked the post)
+// Fields:
+//   - createdAt: timestamp (required, immutable, must equal request.time on create) - server timestamp
+//
+// Collection: alley_tags
+// Document ID: auto-generated tagId
+// Fields:
+//   - text: string (required, immutable, trimmed non-empty, 1..16 chars) - spray-paint tag text
+//   - color: string (required, immutable, hex format ^#[0-9a-fA-F]{6}$) - spray-paint color
+//   - xPct: number (required, immutable, 0..100 inclusive) - horizontal position percentage
+//   - yPct: number (required, immutable, 0..100 inclusive) - vertical position percentage
+//   - uid: string (required, immutable, 1..128 chars, must equal request.auth.uid on create) - creator UID
+//   - createdAt: timestamp (required, immutable, must equal request.time on create) - server timestamp
+//
+// Collection: leaderboard
+// Document ID: {uid} (Firebase Auth UID of the player)
+// Fields:
+//   - handle: string (required, trimmed non-empty, 1..18 chars) - player handle
+//   - secretsCount: int (required, 0..23 inclusive) - discovered secrets count
+//   - bestScore: int (required, 0..999999 inclusive) - best mini-game score
+//   - updatedAt: timestamp (required, must equal request.time on create/update) - server timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request has a valid Firebase Auth session (including Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document path UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify all required keys exist on the incoming document map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Enforce strict schema with no extraneous keys
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate a required string is within [minLen, maxLen] and not whitespace-only
+    function isNonEmptyTrimmedString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen &&
+        value.trim().size() > 0;
+    }
+
+    // Validate an optional image URL: omitted, empty string, or https:// URL (<= 300 chars)
+    function isValidOptionalImg(data) {
+      return !('img' in data) ||
+        (
+          data.img is string &&
+          data.img.size() <= 300 &&
+          (data.img == '' || data.img.matches('^https://[^\\s]+$'))
+        );
+    }
+
+    // Validate a 6-digit hex color string (e.g., #fde047)
+    function isValidHexColor(value) {
+      return value is string &&
+        value.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // Validate an int within [minVal, maxVal] inclusive
+    function isIntInRange(value, minVal, maxVal) {
+      return value is int &&
+        value >= minVal &&
+        value <= maxVal;
+    }
+
+    // Validate a number (int or float) within [minVal, maxVal] inclusive (rejects NaN/Infinity)
+    function isNumberInRange(value, minVal, maxVal) {
+      return value is number &&
+        value >= minVal &&
+        value <= maxVal;
+    }
+
+    // Validate a timestamp equals the Firestore server evaluation time
+    function isServerTime(value) {
+      return value is timestamp &&
+        value == request.time;
+    }
+
+    // Document path helpers for cross-document consistency checks
+    function postPath(postId) {
+      return /databases/$(database)/documents/kitebook_posts/$(postId);
+    }
+
+    function likePath(postId, uid) {
+      return /databases/$(database)/documents/kitebook_posts/$(postId)/likes/$(uid);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidKitebookPost(data) {
+      return hasRequiredFields(data, ['author', 'text', 'likes', 'uid', 'createdAt']) &&
+        hasOnlyAllowedFields(data, ['author', 'text', 'img', 'likes', 'uid', 'createdAt']) &&
+        isNonEmptyTrimmedString(data.author, 1, 32) &&
+        isNonEmptyTrimmedString(data.text, 1, 140) &&
+        isValidOptionalImg(data) &&
+        data.likes is int &&
+        data.likes >= 0 &&
+        data.uid is string &&
+        data.uid.size() > 0 &&
+        data.uid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // Verify likes counter changes strictly by +/-1, no other fields change,
+    // and the caller's likes/{uid} marker document is atomically created/deleted.
+    function isValidLikeToggle(postId) {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let oldLikes = resource.data.likes;
+      let newLikes = request.resource.data.likes;
+      let marker = likePath(postId, request.auth.uid);
+
+      return oldLikes is int &&
+        newLikes is int &&
+        newLikes >= 0 &&
+        affected.hasOnly(['likes']) &&
+        (
+          (newLikes == oldLikes + 1 && !exists(marker) && existsAfter(marker)) ||
+          (newLikes == oldLikes - 1 && exists(marker) && !existsAfter(marker))
+        );
+    }
+
+    function isValidLikeMarker(data) {
+      return hasRequiredFields(data, ['createdAt']) &&
+        hasOnlyAllowedFields(data, ['createdAt']) &&
+        isServerTime(data.createdAt);
+    }
+
+    function isValidAlleyTag(data) {
+      return hasRequiredFields(data, ['text', 'color', 'xPct', 'yPct', 'uid', 'createdAt']) &&
+        hasOnlyAllowedFields(data, ['text', 'color', 'xPct', 'yPct', 'uid', 'createdAt']) &&
+        isNonEmptyTrimmedString(data.text, 1, 16) &&
+        isValidHexColor(data.color) &&
+        isNumberInRange(data.xPct, 0, 100) &&
+        isNumberInRange(data.yPct, 0, 100) &&
+        data.uid is string &&
+        data.uid.size() > 0 &&
+        data.uid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return hasRequiredFields(data, ['handle', 'secretsCount', 'bestScore', 'updatedAt']) &&
+        hasOnlyAllowedFields(data, ['handle', 'secretsCount', 'bestScore', 'updatedAt']) &&
+        isNonEmptyTrimmedString(data.handle, 1, 18) &&
+        isIntInRange(data.secretsCount, 0, 23) &&
+        isIntInRange(data.bestScore, 0, 999999) &&
+        isServerTime(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Kitebook feed posts (public read; authenticated create; atomic like toggle; admin-only delete)
+    match /kitebook_posts/{postId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidKitebookPost(request.resource.data) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.likes == 0 &&
+        isServerTime(request.resource.data.createdAt);
+
+      allow update: if isAuthenticated() &&
+        isValidKitebookPost(request.resource.data) &&
+        isValidLikeToggle(postId);
+
+      allow delete: if false;
+
+      // Per-user like markers coupled to post likes counter updates
+      match /likes/{uid} {
+        allow read: if true;
+
+        allow create: if isOwner(uid) &&
+          exists(postPath(postId)) &&
+          isValidLikeMarker(request.resource.data);
+
+        allow update: if false;
+
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Guest Brick spray-paint wall tags (public read; immutable after creation; admin-only delete)
+    match /alley_tags/{tagId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidAlleyTag(request.resource.data) &&
+        request.resource.data.uid == request.auth.uid &&
+        isServerTime(request.resource.data.createdAt);
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Secrets Found & mini-game leaderboard (public read; owner-only upsert; admin-only delete)
+    match /leaderboard/{uid} {
+      allow read: if true;
+
+      allow create, update: if isOwner(uid) &&
+        isValidLeaderboardEntry(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

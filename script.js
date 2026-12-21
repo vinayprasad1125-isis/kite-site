@@ -62,6 +62,19 @@ const soundEngine = (() => {
   let alleyGain = null;
   let noiseBuf = null;
   let pinkBuf = null;
+  let mediaSrc = null;
+  let analyser = null;
+  let lpLowPass = null;
+  let lpBass = null;
+  let lpMid = null;
+  let lpHigh = null;
+  let lpDelay = null;
+  let lpWet = null;
+  let connectedAudioEl = null;
+  let userEq = { bass: 2, mid: 0, treble: 0 };
+  let curLpProfileKey = 'classic';
+  let crackleMult = 1;
+  let lastPuffAt = 0;
   let enabled = false;
   let initialized = false;
   let lastPaperAt = 0;
@@ -190,8 +203,136 @@ const soundEngine = (() => {
 
   function setVinylLevel(level) {
     if (!vinylGain || !ctx) return;
-    const target = enabled && !document.hidden ? level * 0.42 : 0;
+    const target = enabled && !document.hidden ? level * 0.42 * crackleMult : 0;
     vinylGain.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
+  }
+
+  function connectTurntableMedia(audioEl) {
+    if (!audioEl || connectedAudioEl === audioEl || !initialized || !ctx) return false;
+    try {
+      mediaSrc = ctx.createMediaElementSource(audioEl);
+      lpLowPass = ctx.createBiquadFilter();
+      lpLowPass.type = 'lowpass';
+      lpLowPass.frequency.value = 18000;
+      lpLowPass.Q.value = 0.7;
+
+      lpBass = ctx.createBiquadFilter();
+      lpBass.type = 'lowshelf';
+      lpBass.frequency.value = 180;
+      lpBass.gain.value = 1.5;
+
+      lpMid = ctx.createBiquadFilter();
+      lpMid.type = 'peaking';
+      lpMid.frequency.value = 1000;
+      lpMid.Q.value = 1.1;
+      lpMid.gain.value = 0;
+
+      lpHigh = ctx.createBiquadFilter();
+      lpHigh.type = 'highshelf';
+      lpHigh.frequency.value = 3400;
+      lpHigh.gain.value = 0;
+
+      // Subtle room-echo delay for Demo Day Live
+      lpDelay = ctx.createDelay(0.5);
+      lpDelay.delayTime.value = 0.14;
+      lpWet = ctx.createGain();
+      lpWet.gain.value = 0;
+
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.78;
+
+      mediaSrc.connect(lpLowPass);
+      lpLowPass.connect(lpBass);
+      lpBass.connect(lpMid);
+      lpMid.connect(lpHigh);
+      lpHigh.connect(analyser);
+      lpHigh.connect(lpDelay);
+      lpDelay.connect(lpWet);
+      lpWet.connect(analyser);
+      analyser.connect(ctx.destination);
+      connectedAudioEl = audioEl;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function applyCombinedEq() {
+    if (!ctx || !lpLowPass || !lpBass || !lpHigh || !lpWet) return;
+    const t = ctx.currentTime;
+    const base = curLpProfileKey === 'lofi'
+      ? { lp: 1950, bass: 4.0, high: -3.5, wet: 0.06 }
+      : curLpProfileKey === 'demo'
+        ? { lp: 19000, bass: 4.5, high: 4.0, wet: 0.18 }
+        : { lp: 18000, bass: 1.5, high: 0, wet: 0 };
+    lpLowPass.frequency.setTargetAtTime(base.lp, t, 0.14);
+    lpBass.gain.setTargetAtTime(base.bass + userEq.bass, t, 0.08);
+    if (lpMid) lpMid.gain.setTargetAtTime(userEq.mid, t, 0.08);
+    lpHigh.gain.setTargetAtTime(base.high + userEq.treble, t, 0.08);
+    lpWet.gain.setTargetAtTime(base.wet, t, 0.14);
+  }
+
+  function setLpProfile(lpKey) {
+    curLpProfileKey = lpKey || 'classic';
+    crackleMult = curLpProfileKey === 'lofi' ? 1.85 : curLpProfileKey === 'demo' ? 0.85 : 1.0;
+    applyCombinedEq();
+  }
+
+  function setUserEq(bassDb = 0, midDb = 0, trebleDb = 0) {
+    userEq = {
+      bass: Math.max(-10, Math.min(12, Number(bassDb) || 0)),
+      mid: Math.max(-10, Math.min(12, Number(midDb) || 0)),
+      treble: Math.max(-10, Math.min(12, Number(trebleDb) || 0))
+    };
+    applyCombinedEq();
+  }
+
+  function nudgeBuzz() {
+    if (!enabled || !ctx || !master) return;
+    const t = ctx.currentTime;
+    [0, 0.12, 0.24].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(165, t + offset);
+      osc.frequency.linearRampToValueAtTime(118, t + offset + 0.08);
+      g.gain.setValueAtTime(0.001, t + offset);
+      g.gain.linearRampToValueAtTime(0.11, t + offset + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.09);
+      osc.connect(g).connect(master);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.1);
+    });
+  }
+
+  function getAnalyserData(target) {
+    if (!analyser || !enabled || !ctx || ctx.state !== 'running') return false;
+    analyser.getByteFrequencyData(target);
+    let sum = 0;
+    for (let i = 0; i < target.length; i += 1) sum += target[i];
+    return sum > 16;
+  }
+
+  function dustPuff() {
+    if (!enabled || !ctx || !master || !noiseBuf) return;
+    const now = performance.now();
+    if (now - lastPuffAt < 180) return;
+    lastPuffAt = now;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, t);
+    bp.frequency.exponentialRampToValueAtTime(620, t + 0.24);
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t, Math.random() * 0.5, 0.3);
   }
 
   function setAlleyLevel(level) {
@@ -422,11 +563,162 @@ const soundEngine = (() => {
     row.addEventListener('click', () => biosBeep(1120, 0.045, 0.06));
   });
 
+  // --- Late-Night Rain + Keyboard Clack Layer ---
+  let rainGain = null;
+  let rainActive = false;
+  let clackTimer = null;
+
+  function ensureRainLayer() {
+    if (!ctx || !master || rainGain) return;
+    rainGain = ctx.createGain();
+    rainGain.gain.value = 0;
+    const src = ctx.createBufferSource();
+    src.buffer = pinkBuf;
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 950;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 4200;
+    src.connect(hp).connect(lp).connect(rainGain).connect(master);
+    src.start();
+  }
+
+  function playKeyClack() {
+    if (!enabled || !rainActive || document.hidden || !ctx || !master || !noiseBuf) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1800 + Math.random() * 900;
+    bp.Q.value = 2.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.028 + Math.random() * 0.014, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+    src.connect(bp).connect(g).connect(master);
+    src.start(now, Math.random() * 0.5, 0.05);
+  }
+
+  function scheduleClackBurst() {
+    clearTimeout(clackTimer);
+    if (!rainActive) return;
+    const delay = 2200 + Math.random() * 3800;
+    clackTimer = setTimeout(() => {
+      if (rainActive && enabled && !document.hidden) {
+        const clicks = 3 + Math.floor(Math.random() * 5);
+        for (let i = 0; i < clicks; i += 1) {
+          setTimeout(playKeyClack, i * (68 + Math.random() * 82));
+        }
+      }
+      scheduleClackBurst();
+    }, delay);
+  }
+
+  function setRainAmbience(active) {
+    rainActive = Boolean(active);
+    if (rainActive && enabled) {
+      init();
+      ensureRainLayer();
+      if (ctx?.state === 'suspended') ctx.resume().catch(() => {});
+    }
+    if (rainGain && ctx) {
+      rainGain.gain.setTargetAtTime(rainActive && enabled ? 0.34 : 0, ctx.currentTime, 0.45);
+    }
+    if (rainActive) scheduleClackBurst();
+    else clearTimeout(clackTimer);
+  }
+
+  // --- Radio Static Noise Layer ---
+  let radioGain = null;
+  function ensureRadioLayer() {
+    if (!ctx || !master || radioGain || !noiseBuf) return;
+    radioGain = ctx.createGain();
+    radioGain.gain.value = 0;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2100;
+    bp.Q.value = 0.9;
+    src.connect(bp).connect(radioGain).connect(master);
+    src.start();
+  }
+
+  function setRadioStatic(level) {
+    if (!enabled) return;
+    init();
+    ensureRadioLayer();
+    if (!radioGain || !ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const clamped = Math.max(0, Math.min(1, level));
+    radioGain.gain.setTargetAtTime(clamped * 0.09, ctx.currentTime, 0.05);
+  }
+
+  function playMorse(pattern, freq = 660) {
+    if (!enabled) return;
+    init();
+    if (!ctx || !master) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    let t = ctx.currentTime + 0.04;
+    const unit = 0.085;
+    for (const ch of pattern) {
+      if (ch === '.' || ch === '-') {
+        const dur = ch === '.' ? unit : unit * 3;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.09, t + 0.008);
+        g.gain.setValueAtTime(0.09, t + dur - 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(g).connect(master);
+        osc.start(t);
+        osc.stop(t + dur + 0.01);
+        t += dur + unit;
+      } else {
+        t += unit * 2.2;
+      }
+    }
+  }
+
+  function usbChime() {
+    if (!enabled) return;
+    init();
+    if (!ctx || !master) return;
+    playMotif([
+      [523.25, 0, 0.11, 'triangle'],
+      [659.25, 0.1, 0.14, 'triangle'],
+      [783.99, 0.2, 0.24, 'triangle'],
+      [1046.5, 0.3, 0.34, 'sine']
+    ]);
+  }
+
+  function clippyPop() {
+    if (!enabled) return;
+    xpTone(480, 820, 0.09, 0.07);
+  }
+
   return {
     setEnabled,
     isEnabled: () => enabled,
     setVinylLevel,
     setAlleyLevel,
+    setRainAmbience,
+    setRadioStatic,
+    playMorse,
+    usbChime,
+    clippyPop,
+    connectTurntableMedia,
+    setLpProfile,
+    setUserEq,
+    nudgeBuzz,
+    getAnalyserData,
+    dustPuff,
     needleDrop,
     vinylScratch,
     playMotif,
@@ -458,6 +750,8 @@ function showEggToast(msg, secretId = null) {
     if (overlayCount) overlayCount.textContent = count;
     if (pageRow) pageRow.hidden = false;
     if (pageCount) pageCount.textContent = count;
+    const lbMine = document.querySelector('#lb-my-secrets');
+    if (lbMine) lbMine.textContent = `${count} / 23`;
   }
   if (!eggToastEl) return;
   eggToastEl.textContent = msg;
@@ -526,6 +820,302 @@ let lastSeekWriteAt = 0;
 let userHasScrubbed = false;
 let bSideUnlocked = false;
 
+const turntableEl = document.querySelector('.turntable');
+const vinylWrapEl = document.querySelector('#vinyl-wrap');
+const vinylVizCanvas = document.querySelector('#vinyl-viz');
+const vinylDustCanvas = document.querySelector('#vinyl-dust');
+const lpNowEl = document.querySelector('#lp-now');
+const dustBtn = document.querySelector('#dust-btn');
+const dustPctEl = document.querySelector('#dust-pct');
+const labelRing1 = document.querySelector('#label-ring-1');
+const labelRing2 = document.querySelector('#label-ring-2');
+const labelRing3 = document.querySelector('#label-ring-3');
+const lpSleeves = [...document.querySelectorAll('.lp-sleeve')];
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Physical Record Crate (3 distinct vinyl pressings + Web Audio filter profiles)
+const lpProfiles = {
+  classic: {
+    label: 'SYNÉCHEIA OST',
+    rate: 1.0,
+    vizColor: '245, 198, 108',
+    ring1: 'SYNÉCHEIA OST · SIDE A · ABOUT US · KITE ·',
+    ring2: '33⅓ RPM · WE BUILD · ANDROID · WEB · CLOUD ·',
+    ring3: 'BUILD IN THE OPEN · TEACH WHAT WE LEARN · GIVE BACK ·'
+  },
+  lofi: {
+    label: 'LO-FI CODING NIGHT',
+    rate: 0.86,
+    vizColor: '56, 189, 248',
+    ring1: 'LO-FI CODING NIGHT · 0.86× · LATE HOURS ·',
+    ring2: 'LOW-PASS WARMTH · RAIN & KEYBOARDS · KITE ·',
+    ring3: 'COMMIT · PUSH · SIP CHAI · REPEAT ·'
+  },
+  demo: {
+    label: 'DEMO DAY LIVE',
+    rate: 1.04,
+    vizColor: '52, 211, 153',
+    ring1: 'DEMO DAY LIVE · AUDITORIUM MIX · KITE ·',
+    ring2: 'BRIGHT EQ · SHIPPED LIVE ON STAGE · 2026 ·',
+    ring3: 'MAKE IT WORK · MAKE IT FAST · SHARE IT ·'
+  }
+};
+let activeLpKey = 'classic';
+const fftBins = new Uint8Array(64);
+let fallbackPhase = 0;
+
+function selectLp(lpKey) {
+  const profile = lpProfiles[lpKey];
+  if (!profile || lpKey === activeLpKey) return;
+  activeLpKey = lpKey;
+  ensureSoundReady();
+  soundEngine.connectTurntableMedia(turntableAudio);
+  soundEngine.setLpProfile(lpKey);
+
+  turntableEl?.setAttribute('data-lp', lpKey);
+  lpSleeves.forEach((s) => {
+    const active = s.dataset.lp === lpKey;
+    s.classList.toggle('is-loaded', active);
+    s.setAttribute('aria-checked', String(active));
+  });
+  if (vinylDisc) {
+    vinylDisc.classList.remove('lp-classic', 'lp-lofi', 'lp-demo', 'is-swapping');
+    void vinylDisc.getBoundingClientRect();
+    vinylDisc.classList.add(`lp-${lpKey}`, 'is-swapping');
+    setTimeout(() => vinylDisc.classList.remove('is-swapping'), 600);
+  }
+  if (lpNowEl) lpNowEl.textContent = profile.label;
+  if (labelRing1) labelRing1.textContent = profile.ring1;
+  if (labelRing2) labelRing2.textContent = profile.ring2;
+  if (labelRing3) labelRing3.textContent = profile.ring3;
+
+  // Freshly pulled record starts slightly dusty!
+  seedVinylDust(0.75);
+  triggerStylusDrop();
+  showEggToast(`Now spinning: ${profile.label}`, 'record-crate');
+}
+
+lpSleeves.forEach((sleeve) => {
+  sleeve.addEventListener('click', () => selectLp(sleeve.dataset.lp));
+});
+
+/* --- "Blow Off the Dust" Vinyl Surface Micro-Interaction --- */
+const dustParticles = [];
+const DUST_COUNT = 52;
+let lastDustCleanToast = false;
+let lastDustPointer = null;
+let lastDustAt = 0;
+
+function seedVinylDust(density = 1) {
+  dustParticles.length = 0;
+  for (let i = 0; i < DUST_COUNT; i += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 0.34 + Math.random() * 0.62;
+    dustParticles.push({
+      x: 0.5 + Math.cos(angle) * radius * 0.48,
+      y: 0.5 + Math.sin(angle) * radius * 0.48,
+      vx: 0,
+      vy: 0,
+      size: 1.1 + Math.random() * 2.1,
+      isFiber: i % 5 === 0,
+      fiberAngle: Math.random() * Math.PI,
+      alpha: Math.random() < density ? 0.35 + Math.random() * 0.45 : 0,
+      cleared: Math.random() >= density,
+      clearedAt: 0
+    });
+  }
+  lastDustCleanToast = false;
+  updateDustHud();
+}
+
+function updateDustHud() {
+  const remaining = dustParticles.filter((p) => !p.cleared && p.alpha > 0.1).length;
+  const pct = Math.round((remaining / DUST_COUNT) * 100);
+  if (dustPctEl) dustPctEl.textContent = `${pct}%`;
+  dustBtn?.classList.toggle('is-clean', pct <= 15);
+  if (pct <= 15 && !lastDustCleanToast) {
+    lastDustCleanToast = true;
+    showEggToast('Vinyl sparkling clean — enjoy crisp grooves!', 'vinyl-dusted');
+  }
+}
+
+function puffDustAround(nx, ny, radius, force = 0.025) {
+  let disturbed = 0;
+  const now = performance.now();
+  dustParticles.forEach((p) => {
+    if (p.cleared) return;
+    const dx = p.x - nx;
+    const dy = p.y - ny;
+    const dist = Math.hypot(dx, dy);
+    if (dist < radius) {
+      disturbed += 1;
+      const strength = (1 - dist / radius) * force;
+      const ux = dist > 0.001 ? dx / dist : (Math.random() - 0.5);
+      const uy = dist > 0.001 ? dy / dist : (Math.random() - 0.5);
+      p.vx += ux * strength + (Math.random() - 0.5) * 0.008;
+      p.vy += uy * strength + (Math.random() - 0.5) * 0.008;
+      if (prefersReducedMotion) p.alpha = Math.max(0, p.alpha - 0.55);
+      if (dist < radius * 0.72 || prefersReducedMotion) {
+        p.cleared = true;
+        p.clearedAt = now;
+      }
+    }
+  });
+  if (disturbed > 0) {
+    soundEngine.dustPuff();
+    updateDustHud();
+  }
+}
+
+seedVinylDust(1);
+
+dustBtn?.addEventListener('click', () => {
+  ensureSoundReady();
+  puffDustAround(0.5, 0.5, 0.72, 0.045);
+});
+
+vinylDisc?.addEventListener('pointermove', (e) => {
+  if (isScratching) return;
+  const rect = vinylDisc.getBoundingClientRect();
+  const now = performance.now();
+  const dx = lastDustPointer ? e.clientX - lastDustPointer.x : 0;
+  const dy = lastDustPointer ? e.clientY - lastDustPointer.y : 0;
+  const speed = Math.hypot(dx, dy);
+  lastDustPointer = { x: e.clientX, y: e.clientY };
+  if (speed < 12 || now - lastDustAt < 28) return;
+  lastDustAt = now;
+
+  // Map screen coordinates back into un-rotated disc coordinates so puff tracks the exact speck under cursor
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const relX = (e.clientX - cx) / rect.width;
+  const relY = (e.clientY - cy) / rect.height;
+  const rad = (-vinylAngle * Math.PI) / 180;
+  const lx = relX * Math.cos(rad) - relY * Math.sin(rad) + 0.5;
+  const ly = relX * Math.sin(rad) + relY * Math.cos(rad) + 0.5;
+  puffDustAround(lx, ly, 0.22, Math.min(0.055, speed * 0.0012));
+});
+vinylDisc?.addEventListener('pointerleave', () => { lastDustPointer = null; });
+
+function renderVinylDust() {
+  if (!vinylDustCanvas) return;
+  const ctx = vinylDustCanvas.getContext('2d');
+  if (!ctx) return;
+  const w = vinylDustCanvas.width;
+  const h = vinylDustCanvas.height;
+  const now = performance.now();
+  ctx.clearRect(0, 0, w, h);
+
+  let changed = false;
+  dustParticles.forEach((p) => {
+    // Gently re-settle dust after ~26 seconds of quiet
+    if (p.cleared && p.clearedAt && now - p.clearedAt > 26000) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.34 + Math.random() * 0.62;
+      p.x = 0.5 + Math.cos(ang) * rad * 0.48;
+      p.y = 0.5 + Math.sin(ang) * rad * 0.48;
+      p.vx = 0;
+      p.vy = 0;
+      p.alpha = 0.35 + Math.random() * 0.38;
+      p.cleared = false;
+      p.clearedAt = 0;
+      changed = true;
+    }
+
+    if (p.cleared && p.alpha > 0.01) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.alpha *= 0.91;
+    }
+    if (p.alpha <= 0.01) return;
+
+    const px = p.x * w;
+    const py = p.y * h;
+    ctx.save();
+    ctx.globalAlpha = p.alpha;
+    ctx.fillStyle = '#f6ecd7';
+    ctx.strokeStyle = 'rgba(246, 236, 215, 0.85)';
+    if (p.isFiber) {
+      ctx.translate(px, py);
+      ctx.rotate(p.fiberAngle);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-p.size * 2.2, 0);
+      ctx.quadraticCurveTo(0, p.size, p.size * 2.2, -0.5);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+  if (changed) updateDustHud();
+}
+
+function renderVinylVisualizer(active) {
+  if (!vinylVizCanvas) return;
+  const ctx = vinylVizCanvas.getContext('2d');
+  if (!ctx) return;
+  const w = vinylVizCanvas.width;
+  const h = vinylVizCanvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const innerR = w * 0.422;
+  const barCount = 64;
+  ctx.clearRect(0, 0, w, h);
+
+  const profile = lpProfiles[activeLpKey] || lpProfiles.classic;
+  const hasRealFft = active && soundEngine.getAnalyserData(fftBins);
+  fallbackPhase += active ? 0.075 : 0.012;
+
+  let bassSum = 0;
+  let trebleSum = 0;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let i = 0; i < barCount; i += 1) {
+    let mag = 0.04;
+    if (active && !prefersReducedMotion) {
+      if (hasRealFft) {
+        const binIdx = Math.min(fftBins.length - 1, Math.floor((i % 32) * 1.4));
+        mag = fftBins[binIdx] / 255;
+      } else {
+        // Gentle procedural pulse fallback if analyser is muted / file:// origin
+        const wave = Math.sin(fallbackPhase * 1.9 + i * 0.42) * 0.5 + 0.5;
+        const beat = Math.pow(Math.sin(fallbackPhase * 1.15) * 0.5 + 0.5, 2.2);
+        mag = 0.08 + wave * 0.24 + beat * 0.26;
+      }
+    }
+    if (i < 10) bassSum += mag;
+    if (i > 42) trebleSum += mag;
+
+    const ang = (i / barCount) * Math.PI * 2;
+    const len = 4 + mag * 34;
+    const x1 = Math.cos(ang) * innerR;
+    const y1 = Math.sin(ang) * innerR;
+    const x2 = Math.cos(ang) * (innerR + len);
+    const y2 = Math.sin(ang) * (innerR + len);
+    ctx.strokeStyle = `rgba(${profile.vizColor}, ${(0.18 + mag * 0.72).toFixed(2)})`;
+    ctx.lineWidth = active ? 2.6 : 1.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (vinylWrapEl) {
+    const bass = active && !prefersReducedMotion ? Math.min(1, bassSum / 7.5) : 0;
+    const treble = active && !prefersReducedMotion ? Math.min(1, trebleSum / 14) : 0;
+    vinylWrapEl.style.setProperty('--bass-pulse', bass.toFixed(3));
+    vinylWrapEl.style.setProperty('--treble-glow', treble.toFixed(3));
+  }
+}
+
 // Real Turntable Speed Switch (33⅓ / 45 / 78 / 16 RPM)
 const rpmModes = [
   { label: '33⅓ RPM', rate: 1.0, spin: 0.28 },
@@ -593,6 +1183,8 @@ function ensureSoundReady() {
   if (!soundEngine.isEnabled()) {
     soundEngine.setEnabled(true);
   }
+  soundEngine.connectTurntableMedia(turntableAudio);
+  soundEngine.setLpProfile(activeLpKey);
 }
 
 function triggerStylusDrop() {
@@ -772,14 +1364,17 @@ if (vinylDisc) {
 }
 
 function animateTurntable() {
-  // Smooth inertial ramp for cue pause/resume + RPM mode + scratch inertia + scroll velocity boost
+  // Smooth inertial ramp for cue pause/resume + RPM mode + LP pressing speed + scratch inertia + scroll velocity boost
   const activeMode = rpmModes[rpmModeIdx];
-  const targetSpeed = turntablePaused ? 0 : activeMode.rate;
+  const lpProfile = lpProfiles[activeLpKey] || lpProfiles.classic;
+  const targetSpeed = turntablePaused ? 0 : activeMode.rate * lpProfile.rate;
   platterSpeed += (targetSpeed - platterSpeed) * 0.06;
   scratchRateBoost *= 0.88;
 
   if (!isScratching) {
-    vinylAngle = (vinylAngle + (activeMode.spin * (platterSpeed / Math.max(0.01, activeMode.rate))) + (scrollBoost * Math.min(1, platterSpeed)) + scratchInertia + 360) % 360;
+    const timeDir = window.__timeStoneReverse ? -1.45 : 1;
+    const baseDelta = activeMode.spin * (platterSpeed / Math.max(0.01, activeMode.rate)) * timeDir;
+    vinylAngle = (vinylAngle + baseDelta + (scrollBoost * Math.min(1, platterSpeed)) + scratchInertia + 360) % 360;
     scratchInertia *= 0.90;
   }
   scrollBoost *= 0.92;
@@ -794,7 +1389,22 @@ function animateTurntable() {
   // Scroll progress through .story-stage
   if (storyStage && kiteSvg) {
     const rect = storyStage.getBoundingClientRect();
-    const maxScroll = Math.max(1, storyStage.offsetHeight - window.innerHeight);
+    const vh = window.innerHeight;
+    if (rect.bottom < -120 || rect.top > vh + 120) {
+      if (navEl) navEl.classList.toggle('collapsed', window.scrollY > 40);
+      soundEngine.setVinylLevel(0);
+      soundEngine.needleDrop(false);
+      if (turntableAudio) {
+        curTrackVol += (0 - curTrackVol) * 0.1;
+        turntableAudio.volume = Math.max(0, Math.min(1, curTrackVol));
+        if (!isScratching && curTrackVol < 0.015 && !turntableAudio.paused) {
+          turntableAudio.pause();
+        }
+      }
+      requestAnimationFrame(animateTurntable);
+      return;
+    }
+    const maxScroll = Math.max(1, storyStage.offsetHeight - vh);
     const p = Math.max(0, Math.min(1, -rect.top / maxScroll));
 
     // Smooth animated S-shaped tonearm: drops onto outer groove, lifts when paused, bounces on groove jump
@@ -854,6 +1464,12 @@ function animateTurntable() {
     if (homeVisible && p >= 0.34 && !turntablePaused) soundEngine.needleDrop(true);
     else if (p < 0.28 || !homeVisible) soundEngine.needleDrop(false);
     soundEngine.setVinylLevel(shouldPlaySong ? 0.65 : 0);
+
+    if (homeVisible && p >= 0.22) {
+      if (soundEngine.isEnabled()) soundEngine.connectTurntableMedia(turntableAudio);
+      renderVinylVisualizer(shouldPlaySong && curTrackVol > 0.04);
+      renderVinylDust();
+    }
 
     if (turntableAudio) {
       const targetVol = shouldPlaySong ? Math.min(0.82, 0.82 * Math.max(0.15, platterSpeed)) : 0;
@@ -960,9 +1576,373 @@ function updateSpiralDiary() {
   });
 }
 
-window.addEventListener('scroll', updateSpiralDiary, { passive: true });
 if (lenis) lenis.on('scroll', updateSpiralDiary);
+else window.addEventListener('scroll', updateSpiralDiary, { passive: true });
 updateSpiralDiary();
+
+/* --- Scrapbook Interactive Suite: 3D Flip Polaroids, Sticker Tray & Live Highlighter --- */
+(() => {
+  const diaryBook = document.querySelector('.diary-book');
+  const toolbar = document.querySelector('#diary-toolbar');
+  const drawer = document.querySelector('#sticker-drawer');
+  const sheet = document.querySelector('#sticker-sheet');
+  const drawerClose = document.querySelector('#sticker-drawer-close');
+  const clearBtn = document.querySelector('#diary-clear-page');
+  const liveEl = document.querySelector('#diary-live');
+  if (!diaryBook || !diaryPagesList.length) return;
+
+  const STICKER_STORAGE_KEY = 'kite-diary-stickers-v1';
+  const INK_STORAGE_KEY = 'kite-diary-ink-v1';
+  let activeTool = 'browse';
+  let liveTimer = null;
+
+  function announceDiary(msg) {
+    if (!liveEl) return;
+    liveEl.textContent = msg;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => { liveEl.textContent = ''; }, 1100);
+  }
+
+  function getActivePageIdx() {
+    if (!diaryStage) return 0;
+    const rect = diaryStage.getBoundingClientRect();
+    const maxScroll = Math.max(1, diaryStage.offsetHeight - window.innerHeight);
+    const p = Math.max(0, Math.min(1, -rect.top / maxScroll));
+    return Math.min(diaryPagesList.length - 1, Math.floor(p * (diaryPagesList.length - 1)));
+  }
+
+  // 1. 3D Flip-Back Polaroids
+  document.querySelectorAll('.polaroid-flipper').forEach((card) => {
+    const front = card.querySelector('.polaroid-front');
+    const back = card.querySelector('.polaroid-back');
+    const toggleFlip = (e) => {
+      if (e.target.closest('a')) return;
+      if (activeTool === 'amber' || activeTool === 'blue' || activeTool === 'eraser') return;
+      const flipped = card.classList.toggle('is-flipped');
+      card.setAttribute('aria-pressed', String(flipped));
+      front?.setAttribute('aria-hidden', String(flipped));
+      back?.setAttribute('aria-hidden', String(!flipped));
+      soundEngine.paperFlip();
+      announceDiary(flipped ? 'Polaroid flipped to handwritten note' : 'Polaroid flipped to photo front');
+    };
+    card.addEventListener('click', toggleFlip);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleFlip(e);
+      }
+    });
+  });
+
+  // 2. Peel-and-Stick Sticker Tray (persisted in localStorage)
+  const stickerCatalog = [
+    { id: 'floppy', text: '💾 FLOPPY', tone: 'st-dark' },
+    { id: 'chai', text: '☕ CHAI BREAK', tone: 'st-amber' },
+    { id: 'kite', text: '🪁 KITE SRM', tone: 'st-blue' },
+    { id: 'shipped', text: '★ SHIPPED', tone: 'st-mint' },
+    { id: '3am', text: '⚡ 3AM COMMIT', tone: 'st-dark' },
+    { id: 'figma', text: '🎨 PIXEL PERFECT', tone: 'st-rose' },
+    { id: 'washi', text: 'WASHI TAPE', tone: 'st-tape' },
+    { id: 'lgtm', text: '✓ LGTM', tone: 'st-mint' },
+    { id: 'hotfix', text: '🔥 HOTFIX', tone: 'st-rose' },
+    { id: 'lofi', text: '🎧 LO-FI MIX', tone: 'st-blue' }
+  ];
+
+  let placedStickers = {};
+  try {
+    placedStickers = JSON.parse(localStorage.getItem(STICKER_STORAGE_KEY) || '{}') || {};
+  } catch (_) {
+    placedStickers = {};
+  }
+
+  function saveStickers() {
+    try { localStorage.setItem(STICKER_STORAGE_KEY, JSON.stringify(placedStickers)); } catch (_) {}
+  }
+
+  function mountStickerEl(pageIdx, item) {
+    const pageEl = diaryPagesList[pageIdx];
+    const layer = pageEl?.querySelector('.diary-sticker-layer');
+    if (!layer) return;
+
+    const el = document.createElement('div');
+    el.className = `diary-sticker-item ${item.tone || 'st-amber'}`;
+    el.tabIndex = 0;
+    el.dataset.stickerUid = item.uid;
+    el.style.left = `${item.x}%`;
+    el.style.top = `${item.y}%`;
+    el.style.setProperty('--st-rot', `${item.rot}deg`);
+    el.setAttribute('aria-label', `${item.text} sticker. Use arrow keys to move or Backspace to remove.`);
+    el.textContent = item.text;
+
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'st-remove';
+    rm.setAttribute('aria-label', `Remove ${item.text} sticker`);
+    rm.textContent = '×';
+    rm.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeSticker(pageIdx, item.uid, el);
+    });
+    el.appendChild(rm);
+
+    const clampAndCommit = (pctX, pctY) => {
+      item.x = Math.max(8, Math.min(92, pctX));
+      item.y = Math.max(8, Math.min(92, pctY));
+      el.style.left = `${item.x.toFixed(1)}%`;
+      el.style.top = `${item.y.toFixed(1)}%`;
+      saveStickers();
+    };
+
+    let dragStart = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target === rm) return;
+      e.stopPropagation();
+      const lr = layer.getBoundingClientRect();
+      dragStart = {
+        ox: e.clientX - (lr.left + (item.x / 100) * lr.width),
+        oy: e.clientY - (lr.top + (item.y / 100) * lr.height)
+      };
+      el.classList.add('is-dragging');
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragStart || !el.hasPointerCapture(e.pointerId)) return;
+      const lr = layer.getBoundingClientRect();
+      clampAndCommit(
+        ((e.clientX - dragStart.ox - lr.left) / lr.width) * 100,
+        ((e.clientY - dragStart.oy - lr.top) / lr.height) * 100
+      );
+    });
+    el.addEventListener('lostpointercapture', () => {
+      if (!dragStart) return;
+      dragStart = null;
+      el.classList.remove('is-dragging');
+      announceDiary(`${item.text} sticker moved`);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); clampAndCommit(item.x - 2.5, item.y); announceDiary('Sticker moved left'); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); clampAndCommit(item.x + 2.5, item.y); announceDiary('Sticker moved right'); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); clampAndCommit(item.x, item.y - 3); announceDiary('Sticker moved up'); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); clampAndCommit(item.x, item.y + 3); announceDiary('Sticker moved down'); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        removeSticker(pageIdx, item.uid, el);
+      }
+    });
+
+    layer.appendChild(el);
+  }
+
+  function removeSticker(pageIdx, uid, el) {
+    placedStickers[pageIdx] = (placedStickers[pageIdx] || []).filter((s) => s.uid !== uid);
+    saveStickers();
+    el?.remove();
+    soundEngine.xpClick();
+    announceDiary('Sticker removed');
+  }
+
+  function addStickerToPage(pageIdx, spec, xPct, yPct) {
+    const item = {
+      uid: `st_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+      text: spec.text,
+      tone: spec.tone,
+      x: typeof xPct === 'number' ? Math.max(10, Math.min(90, xPct)) : 52 + (Math.random() - 0.5) * 32,
+      y: typeof yPct === 'number' ? Math.max(12, Math.min(88, yPct)) : 32 + (Math.random() - 0.5) * 30,
+      rot: Math.round((Math.random() - 0.5) * 16)
+    };
+    if (!placedStickers[pageIdx]) placedStickers[pageIdx] = [];
+    placedStickers[pageIdx].push(item);
+    saveStickers();
+    mountStickerEl(pageIdx, item);
+    soundEngine.paperFlip();
+    announceDiary(`Added ${spec.text} sticker to page ${pageIdx + 1}`);
+  }
+
+  // Hydrate saved stickers
+  Object.entries(placedStickers).forEach(([pKey, list]) => {
+    const idx = Number(pKey);
+    if (Array.isArray(list)) list.forEach((item) => mountStickerEl(idx, item));
+  });
+
+  // Render wax-paper sticker sheet (click to stamp OR drag directly onto page)
+  if (sheet) {
+    stickerCatalog.forEach((spec) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `sticker-pick ${spec.tone}`;
+      btn.textContent = spec.text;
+      btn.draggable = true;
+      btn.addEventListener('click', () => {
+        addStickerToPage(getActivePageIdx(), spec);
+      });
+      btn.addEventListener('dragstart', (e) => {
+        e.dataTransfer?.setData('text/plain', spec.id);
+      });
+      sheet.appendChild(btn);
+    });
+  }
+
+  diaryPagesList.forEach((pageEl, pageIdx) => {
+    pageEl.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('text/plain')) e.preventDefault();
+    });
+    pageEl.addEventListener('drop', (e) => {
+      const id = e.dataTransfer?.getData('text/plain');
+      const spec = stickerCatalog.find((s) => s.id === id);
+      if (!spec) return;
+      e.preventDefault();
+      const r = pageEl.getBoundingClientRect();
+      addStickerToPage(pageIdx, spec, ((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
+    });
+  });
+
+  // 3. Live Highlighter Marker Canvases (persisted per page in localStorage)
+  let savedInk = {};
+  try {
+    savedInk = JSON.parse(localStorage.getItem(INK_STORAGE_KEY) || '{}') || {};
+  } catch (_) {
+    savedInk = {};
+  }
+  const pageCanvases = [];
+
+  function saveInk(pageIdx, canvas) {
+    try {
+      savedInk[pageIdx] = canvas.toDataURL('image/png');
+      localStorage.setItem(INK_STORAGE_KEY, JSON.stringify(savedInk));
+    } catch (_) {}
+  }
+
+  function sizeAndHydrateCanvas(pageIdx, canvas, restoreDataUrl) {
+    const pageEl = diaryPagesList[pageIdx];
+    if (!pageEl) return;
+    const w = Math.max(300, Math.round(pageEl.clientWidth || 900));
+    const h = Math.max(240, Math.round(pageEl.clientHeight || 600));
+    if (canvas.width === w && canvas.height === h && !restoreDataUrl) return;
+    let snapshot = restoreDataUrl || null;
+    if (!snapshot && canvas.width > 0 && canvas.height > 0) {
+      try { snapshot = canvas.toDataURL('image/png'); } catch (_) {}
+    }
+    canvas.width = w;
+    canvas.height = h;
+    if (snapshot) {
+      const img = new Image();
+      img.onload = () => {
+        const c = canvas.getContext('2d');
+        c?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
+      img.src = snapshot;
+    }
+  }
+
+  diaryPagesList.forEach((pageEl, pageIdx) => {
+    const canvas = pageEl.querySelector('.diary-draw-layer');
+    if (!canvas) return;
+    pageCanvases[pageIdx] = canvas;
+    sizeAndHydrateCanvas(pageIdx, canvas, savedInk[pageIdx] || null);
+
+    let drawing = false;
+    let lastPt = null;
+    const getPt = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - r.left) / r.width) * canvas.width,
+        y: ((e.clientY - r.top) / r.height) * canvas.height
+      };
+    };
+
+    const drawStroke = (pt) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.save();
+      if (activeTool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineWidth = 34;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.lineWidth = 22;
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = activeTool === 'blue' ? 'rgba(74, 132, 224, 0.28)' : 'rgba(218, 152, 54, 0.30)';
+      }
+      ctx.beginPath();
+      ctx.moveTo(lastPt ? lastPt.x : pt.x - 1, lastPt ? lastPt.y : pt.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.restore();
+      lastPt = pt;
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (activeTool !== 'amber' && activeTool !== 'blue' && activeTool !== 'eraser') return;
+      e.preventDefault();
+      drawing = true;
+      lastPt = getPt(e);
+      canvas.setPointerCapture(e.pointerId);
+      drawStroke(lastPt);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      drawStroke(getPt(e));
+    });
+    const finishStroke = () => {
+      if (!drawing) return;
+      drawing = false;
+      lastPt = null;
+      saveInk(pageIdx, canvas);
+    };
+    canvas.addEventListener('pointerup', finishStroke);
+    canvas.addEventListener('pointercancel', finishStroke);
+  });
+
+  window.addEventListener('resize', () => {
+    pageCanvases.forEach((canvas, idx) => sizeAndHydrateCanvas(idx, canvas));
+  });
+
+  // 4. Toolbar Switching & Clear Page
+  const toolButtons = [...(toolbar?.querySelectorAll('[data-dtool]') || [])];
+  function setDiaryTool(tool) {
+    activeTool = tool;
+    diaryBook.classList.toggle('mode-draw', tool === 'amber' || tool === 'blue');
+    diaryBook.classList.toggle('mode-eraser', tool === 'eraser');
+    const showStickers = tool === 'stickers';
+    if (drawer) drawer.hidden = !showStickers;
+    toolButtons.forEach((btn) => {
+      const active = btn.dataset.dtool === tool;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      if (btn.dataset.dtool === 'stickers') btn.setAttribute('aria-expanded', String(showStickers));
+    });
+    soundEngine.xpClick();
+  }
+
+  toolButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.dtool;
+      if (next === 'stickers' && activeTool === 'stickers') setDiaryTool('browse');
+      else setDiaryTool(next);
+    });
+  });
+  drawerClose?.addEventListener('click', () => setDiaryTool('browse'));
+
+  clearBtn?.addEventListener('click', () => {
+    const idx = getActivePageIdx();
+    const canvas = pageCanvases[idx];
+    if (canvas) {
+      const c = canvas.getContext('2d');
+      c?.clearRect(0, 0, canvas.width, canvas.height);
+      delete savedInk[idx];
+      try { localStorage.setItem(INK_STORAGE_KEY, JSON.stringify(savedInk)); } catch (_) {}
+    }
+    placedStickers[idx] = [];
+    saveStickers();
+    const layer = diaryPagesList[idx]?.querySelector('.diary-sticker-layer');
+    if (layer) layer.innerHTML = '';
+    soundEngine.xpClick();
+    announceDiary(`Cleared ink and stickers on page ${idx + 1}`);
+  });
+})();
 const sectionObserver = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {
     if (entry.isIntersecting) {
@@ -1329,13 +2309,13 @@ if (alleyWall) {
     frag.appendChild(curb);
 
     // Realistic weathered 3D pavement stones (irregular flagstone / granite slabs)
-    const paverCount = 46;
+    const paverCount = 32;
     for (let s = 0; s < paverCount; s += 1) {
       const slab = document.createElement('div');
       slab.className = 'alley-stepping-slab';
       const w = Math.round(126 + rand() * 88);
       const h = Math.round(74 + rand() * 34);
-      const leftVw = 12 + s * 12.1 + (rand() - 0.5) * 2.2;
+      const leftVw = 12 + s * 17.2 + (rand() - 0.5) * 2.2;
       const topPct = 9 + (s % 2) * 7 + (rand() - 0.5) * 5;
       const rot = (rand() - 0.5) * 6;
       const tz = (5 + rand() * 3.5).toFixed(1);
@@ -1370,7 +2350,7 @@ if (alleyWall) {
     ];
 
     // Medium 3D rocks clustered naturally near curb and along the visible pathway
-    for (let r = 0; r < 110; r += 1) {
+    for (let r = 0; r < 36; r += 1) {
       const rock = document.createElement('div');
       rock.className = 'alley-rock';
       const w = Math.round(18 + rand() * 26);
@@ -1392,7 +2372,7 @@ if (alleyWall) {
     }
 
     // Small 3D pebbles scattered across the gravel bed and between pavers
-    for (let pb = 0; pb < 280; pb += 1) {
+    for (let pb = 0; pb < 56; pb += 1) {
       const pebble = document.createElement('div');
       pebble.className = 'alley-pebble';
       const w = Math.round(7 + rand() * 11);
@@ -1484,38 +2464,63 @@ window.addEventListener('mousemove', (e) => {
   targetTiltX = -ny * 13;  // tilt head up/down
 }, { passive: true });
 
+const eventNumEl = document.querySelector('#event-number');
+const eventTitleEl = document.querySelector('#event-title');
+const eventDescEl = document.querySelector('#event-desc');
+let lastEventIdx = -1;
+let cachedRays = null;
+let cachedPools = null;
+const rayLeftVw = [];
+
 function updateAlleyWall() {
-  if (alleyStage && alleyWorld) {
-    const rect = alleyStage.getBoundingClientRect();
-    const maxScroll = Math.max(1, alleyStage.offsetHeight - window.innerHeight);
-    const p = Math.max(0, Math.min(1, -rect.top / maxScroll));
+  if (!alleyStage || !alleyWorld) {
+    requestAnimationFrame(updateAlleyWall);
+    return;
+  }
+  const rect = alleyStage.getBoundingClientRect();
+  const vh = window.innerHeight;
+  // Skip ALL heavy DOM/3D work whenever #events is scrolled out of view
+  if (rect.bottom < -160 || rect.top > vh + 160) {
+    soundEngine.setAlleyLevel(0);
+    requestAnimationFrame(updateAlleyWall);
+    return;
+  }
 
-    const maxPanVw = 460;
-    alleyWorld.style.transform = `translate3d(${-p * maxPanVw}vw, 0, 0)`;
+  const maxScroll = Math.max(1, alleyStage.offsetHeight - vh);
+  const p = Math.max(0, Math.min(1, -rect.top / maxScroll));
 
-    const idx = Math.min(events.length - 1, Math.floor(p * events.length));
+  const maxPanVw = 460;
+  alleyWorld.style.transform = `translate3d(${(-p * maxPanVw).toFixed(2)}vw, 0, 0)`;
+
+  const idx = Math.min(events.length - 1, Math.floor(p * events.length));
+  if (idx !== lastEventIdx) {
+    lastEventIdx = idx;
     const ev = events[idx];
-    document.querySelector('#event-number').textContent = String(idx + 1).padStart(2, '0');
-    document.querySelector('#event-title').textContent = ev[0];
-    document.querySelector('#event-desc').textContent = ev[1].toUpperCase();
+    if (eventNumEl) eventNumEl.textContent = String(idx + 1).padStart(2, '0');
+    if (eventTitleEl) eventTitleEl.textContent = ev[0];
+    if (eventDescEl) eventDescEl.textContent = ev[1].toUpperCase();
     if (alleyMinimap) {
       alleyMinimap.style.backgroundImage = `url('${asset(ev[2])}')`;
     }
-    const alleyVisible = rect.top < window.innerHeight * 0.6 && rect.bottom > window.innerHeight * 0.4;
-    soundEngine.setAlleyLevel(alleyVisible ? 1 : 0);
   }
+  const alleyVisible = rect.top < vh * 0.6 && rect.bottom > vh * 0.4;
+  soundEngine.setAlleyLevel(alleyVisible ? 1 : 0);
 
   curTiltX += (targetTiltX - curTiltX) * 0.08;
   curTiltY += (targetTiltY - curTiltY) * 0.08;
   if (alleyWall) {
-    // Keep brick wall background 100% static (no per-frame repaint flicker).
-    // Animate only the compositor-friendly volumetric sunlight shafts & floor pools.
-    const vw = Math.max(1, window.innerWidth);
-    const rays = alleyWall.querySelectorAll('.alley-sunray');
-    const pools = document.querySelectorAll('.alley-sidewalk .alley-floor-light');
-    rays.forEach((ray, i) => {
-      const rRect = ray.getBoundingClientRect();
-      const relX = Math.max(-1.5, Math.min(1.5, (rRect.left + rRect.width * 0.5 - vw * 0.5) / (vw * 0.5)));
+    if (!cachedRays) {
+      cachedRays = [...alleyWall.querySelectorAll('.alley-sunray')];
+      cachedPools = [...document.querySelectorAll('.alley-sidewalk .alley-floor-light')];
+      cachedRays.forEach((ray) => {
+        rayLeftVw.push(parseFloat(ray.style.left) || 50);
+      });
+    }
+    const panVw = p * maxPanVw;
+    cachedRays.forEach((ray, i) => {
+      // Pure-math relative horizontal position (zero forced getBoundingClientRect reflow!)
+      const relX = Math.max(-1.5, Math.min(1.5, ((rayLeftVw[i] + 15 - panVw) - 50) / 50));
+      if (Math.abs(relX) > 1.45) return;
       const angle = -13 + curTiltY * 0.48 - relX * 3.8;
       const scaleY = Math.max(0.9, Math.min(1.12, 1 - curTiltX * 0.008));
       const sheen = Math.max(0.55, Math.min(1.0, 0.88 - Math.abs(relX) * 0.14 + curTiltX * 0.006));
@@ -1523,7 +2528,7 @@ function updateAlleyWall() {
       ray.style.transform = `translate3d(${(curTiltY * 1.4).toFixed(1)}px, 0, 46px) rotate(${angle.toFixed(2)}deg) scaleY(${scaleY.toFixed(3)})`;
       ray.style.opacity = sheen.toFixed(2);
 
-      const pool = pools[i];
+      const pool = cachedPools[i];
       if (pool) {
         const shiftX = curTiltY * 3.4 - relX * 20;
         const scalePool = Math.max(0.88, Math.min(1.2, 1 + Math.abs(curTiltY) * 0.01));
@@ -1533,7 +2538,7 @@ function updateAlleyWall() {
     });
   }
   if (alleyCamera) {
-    alleyCamera.style.transform = `translate3d(${-curTiltY * 1.4}px, ${curTiltX * 1.4}px, 0) rotateX(${curTiltX}deg) rotateY(${curTiltY}deg)`;
+    alleyCamera.style.transform = `translate3d(${(-curTiltY * 1.4).toFixed(1)}px, ${(curTiltX * 1.4).toFixed(1)}px, 0) rotateX(${curTiltX.toFixed(2)}deg) rotateY(${curTiltY.toFixed(2)}deg)`;
   }
   requestAnimationFrame(updateAlleyWall);
 }
@@ -1672,6 +2677,7 @@ const winCouncil = document.querySelector('#win-council');
 const winTerminal = document.querySelector('#win-terminal');
 const winReadme = document.querySelector('#win-readme');
 const winPaint = document.querySelector('#win-paint');
+const winLeaderboard = document.querySelector('#win-leaderboard');
 const winShutdown = document.querySelector('#win-shutdown');
 const safeTurnoff = document.querySelector('#safe-turnoff');
 const crtBeam = document.querySelector('#crt-beam');
@@ -1803,8 +2809,18 @@ const xpWins = {
   council: { el: winCouncil, tab: document.querySelector('#tb-council'), manualState: null, maximized: false, dynamicTab: false },
   terminal: { el: winTerminal, tab: document.querySelector('#tb-terminal'), manualState: 'closed', maximized: false, dynamicTab: true },
   readme: { el: winReadme, tab: document.querySelector('#tb-readme'), manualState: 'closed', maximized: false, dynamicTab: true },
-  paint: { el: winPaint, tab: document.querySelector('#tb-paint'), manualState: 'closed', maximized: false, dynamicTab: true }
+  paint: { el: winPaint, tab: document.querySelector('#tb-paint'), manualState: 'closed', maximized: false, dynamicTab: true },
+  leaderboard: { el: winLeaderboard, tab: document.querySelector('#tb-leaderboard'), manualState: 'closed', maximized: false, dynamicTab: true },
+  recycle: { el: document.querySelector('#win-recycle'), tab: document.querySelector('#tb-recycle'), manualState: 'closed', maximized: false, dynamicTab: true },
+  messenger: { el: document.querySelector('#win-messenger'), tab: document.querySelector('#tb-messenger'), manualState: 'closed', maximized: false, dynamicTab: true },
+  winamp: { el: document.querySelector('#win-winamp'), tab: document.querySelector('#tb-winamp'), manualState: 'closed', maximized: false, dynamicTab: true },
+  arcade: { el: document.querySelector('#win-arcade'), tab: document.querySelector('#tb-arcade'), manualState: 'closed', maximized: false, dynamicTab: true },
+  pass: { el: document.querySelector('#win-pass'), tab: document.querySelector('#tb-pass'), manualState: 'closed', maximized: false, dynamicTab: true },
+  errorgen: { el: document.querySelector('#win-errorgen'), tab: document.querySelector('#tb-errorgen'), manualState: 'closed', maximized: false, dynamicTab: true },
+  usbfolder: { el: document.querySelector('#win-usbfolder'), tab: document.querySelector('#tb-usbfolder'), manualState: 'closed', maximized: false, dynamicTab: true },
+  display: { el: document.querySelector('#win-display'), tab: document.querySelector('#tb-display'), manualState: 'closed', maximized: false, dynamicTab: true }
 };
+const dynamicXpKeys = ['terminal', 'readme', 'paint', 'leaderboard', 'recycle', 'messenger', 'winamp', 'arcade', 'pass', 'errorgen', 'usbfolder', 'display'];
 const xpDesktopIcons = [...document.querySelectorAll('.xp-d-icon[data-win]')];
 const xpStartBtn = document.querySelector('#xp-start-btn');
 const xpStartMenu = document.querySelector('#xp-start-menu');
@@ -2129,6 +3145,21 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Target upcoming flagship event (~14 days ahead so countdown is always live)
+const nextEventTarget = Date.now() + 14 * 24 * 60 * 60 * 1000;
+function formatCountdown() {
+  const diff = Math.max(0, nextEventTarget - Date.now());
+  const d = Math.floor(diff / 86400000);
+  const h = Math.floor((diff % 86400000) / 3600000);
+  const m = Math.floor((diff % 3600000) / 60000);
+  const s = Math.floor((diff % 60000) / 1000);
+  return `${String(d).padStart(2, '0')}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+}
+setInterval(() => {
+  const cd = document.querySelector('#ie-countdown-timer');
+  if (cd) cd.textContent = formatCountdown();
+}, 1000);
+
 function navigateIe(rawRoute) {
   if (!ieViewport) return;
   const cleaned = String(rawRoute || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?kite-srm\.com\/?/, '').replace(/^\/+|\/+$/g, '');
@@ -2150,37 +3181,81 @@ function navigateIe(rawRoute) {
     ieViewport.innerHTML = `
       <div class="gdgbook-nav">
         <strong>the<b>kitebook</b></strong>
-        <span>online now · Welcome, KITE [ SRM Ramapuram ]</span>
+        <span>online now · <b class="sync-pill" id="ie-sync-badge">LOCAL DEMO</b></span>
+      </div>
+      <div class="ie-countdown-card">
+        <div>
+          <strong>📌 Next Up: KITE BUILDATHON '27</strong>
+          <small>SRM IST Ramapuram · Main Block &amp; KITE Lab · Recruitment open</small>
+        </div>
+        <div class="ie-countdown-timer" id="ie-countdown-timer">${formatCountdown()}</div>
+        <div class="ie-join-links">
+          <a href="https://forms.gle/kite-srmrmp-join" target="_blank" rel="noopener">Join KITE 2026–27 ↗</a>
+          <a class="secondary" href="https://chat.whatsapp.com/kite-srmrmp" target="_blank" rel="noopener">WhatsApp Community ↗</a>
+          <a class="secondary" href="https://discord.gg/kite-srmrmp" target="_blank" rel="noopener">Discord Server ↗</a>
+        </div>
       </div>
       <form class="ie-composer" id="ie-wall-form">
+        <input type="text" class="ie-author" id="ie-wall-author" placeholder="Your name" maxlength="32" autocomplete="off">
         <input type="text" id="ie-wall-input" placeholder="Write something on the kitebook wall..." maxlength="140" autocomplete="off">
         <button type="submit">Post</button>
       </form>
       <div class="gdgbook-wall-head">▾ The Wall <span>${kitebookPosts.length} posts</span></div>
-      ${kitebookPosts.map((post, idx) => `
+      ${kitebookPosts.map((post, idx) => {
+        const safeImg = typeof post.img === 'string' && /^https:\/\/[^\s'"]+$/.test(post.img) ? post.img : '';
+        return `
         <div class="gdgbook-post">
-          <p><b>${escapeHtml(post.author)}</b> ${escapeHtml(post.action)}</p>
-          <p>${escapeHtml(post.text)}</p>
-          ${post.img ? `<div class="gdgbook-photo" style="background-image:url('${post.img}')"></div>` : ''}
-          <button type="button" class="ie-like-btn" data-like-idx="${idx}">👍 Like (${post.likes})</button>
+          <p><b>${escapeHtml(post.author || 'Guest Visitor')}</b> ${escapeHtml(post.action || 'wrote on the wall')}</p>
+          <p>${escapeHtml(post.text || '')}</p>
+          ${safeImg ? `<div class="gdgbook-photo" style="background-image:url('${safeImg}')"></div>` : ''}
+          <button type="button" class="ie-like-btn ${post.likedByMe ? 'is-liked' : ''}" data-like-id="${escapeHtml(post.id || '')}" data-like-idx="${idx}">👍 ${post.likedByMe ? 'Liked' : 'Like'} (${Number(post.likes) || 0})</button>
         </div>
-      `).join('')}
+      `;
+      }).join('')}
     `;
-    ieViewport.querySelector('#ie-wall-form')?.addEventListener('submit', (e) => {
+    const ieSync = ieViewport.querySelector('#ie-sync-badge');
+    if (ieSync && window.kiteBackend) {
+      const live = window.kiteBackend.mode === 'firebase';
+      ieSync.textContent = live ? 'LIVE · FIREBASE' : 'LOCAL DEMO';
+      ieSync.classList.toggle('is-live', live);
+    }
+    ieViewport.querySelector('#ie-wall-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const authorInp = ieViewport.querySelector('#ie-wall-author');
       const inp = ieViewport.querySelector('#ie-wall-input');
       const txt = inp?.value.trim();
+      const author = authorInp?.value.trim() || 'Guest Visitor';
       if (!txt) return;
       soundEngine.xpClick();
-      kitebookPosts.unshift({ author: 'Guest Visitor', action: 'wrote on the wall', text: txt, img: '', likes: 1 });
-      navigateIe('kitebook');
+      if (window.kiteBackend) {
+        inp.value = '';
+        try {
+          await window.kiteBackend.addPost(author, txt);
+        } catch (err) {
+          showEggToast(`Post failed: ${err?.message || 'try again'}`);
+        }
+      } else {
+        kitebookPosts.unshift({ id: `local_${Date.now()}`, author, action: 'wrote on the wall', text: txt, img: '', likes: 0 });
+        navigateIe('kitebook');
+      }
     });
     ieViewport.querySelectorAll('.ie-like-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.likeIdx);
-        kitebookPosts[idx].likes += 1;
-        btn.textContent = `👍 Like (${kitebookPosts[idx].likes})`;
+      btn.addEventListener('click', async () => {
         soundEngine.xpClick();
+        const postId = btn.dataset.likeId;
+        if (window.kiteBackend && postId) {
+          try {
+            await window.kiteBackend.toggleLike(postId);
+          } catch (err) {
+            showEggToast(`Like failed: ${err?.message || 'try again'}`);
+          }
+        } else {
+          const idx = Number(btn.dataset.likeIdx);
+          if (kitebookPosts[idx]) {
+            kitebookPosts[idx].likes += 1;
+            btn.textContent = `👍 Like (${kitebookPosts[idx].likes})`;
+          }
+        }
       });
     });
   } else if (route === 'events') {
@@ -2337,7 +3412,9 @@ termForm?.addEventListener('submit', (e) => {
       '  council         Display Council 2026-27 roster',
       '  about           Read the Synécheia manifesto',
       '  contact         Show contact info & SRM Ramapuram address',
-      '  open <app>      Open kitebook | council | readme | paint',
+      '  open <app>      Open kitebook | council | readme | paint | errorgen',
+      '  latenight on/off Toggle 2 AM rain & CRT phosphor ambience',
+      '  kitey           Summon the Kitey desktop assistant',
       '  theme matrix    Enable Matrix green CRT mode',
       '  theme default   Restore standard console theme',
       '  whoami          Show current OS user',
@@ -2464,13 +3541,23 @@ termForm?.addEventListener('submit', (e) => {
     printTerm('the_kitebook.url   Council_2026-27/   ReadMe.txt   XP_Paint.exe   Terminal.cmd');
   } else if (cmd === 'clear' || cmd === 'cls') {
     if (termOut) termOut.innerHTML = '';
+  } else if (cmd === 'errorgen') {
+    printTerm('Launching ErrorGen.exe sticker maker...');
+    openXpWin('errorgen');
+  } else if (cmd === 'kitey') {
+    window.kiteFeatures?.summonKitey?.();
+    printTerm('Kitey assistant summoned!');
+  } else if (cmd === 'latenight' || cmd === 'latenight on' || cmd === 'latenight off') {
+    const mode = cmd === 'latenight on' ? true : cmd === 'latenight off' ? false : undefined;
+    const active = window.kiteFeatures?.setLateNight?.(mode);
+    printTerm(`Late-Night Commit mode: ${active ? 'ENABLED (2 AM desk vibe)' : 'DISABLED'}`);
   } else if (cmd.startsWith('open ')) {
     const app = cmd.replace('open ', '').trim();
-    if (['kitebook', 'council', 'readme', 'paint', 'wmp'].includes(app)) {
+    if (['kitebook', 'council', 'readme', 'paint', 'wmp', 'errorgen', 'usbfolder'].includes(app)) {
       printTerm(`Launching ${app}...`);
       openXpWin(app);
     } else {
-      printTerm(`App not found: "${app}". Try kitebook, council, readme, or paint.`);
+      printTerm(`App not found: "${app}". Try kitebook, council, readme, paint, or errorgen.`);
     }
   } else if (cmd === 'shutdown') {
     printTerm('Initiating Synécheia XP shutdown sequence...');
@@ -2619,16 +3706,18 @@ function updateXpChoreography() {
     manualOverrideP = null;
     ['wmp', 'kitebook', 'council'].forEach((k) => { xpWins[k].manualState = null; });
     if (p >= 0.80) {
-      ['terminal', 'readme', 'paint'].forEach((k) => {
+      dynamicXpKeys.forEach((k) => {
+        if (!xpWins[k]) return;
         xpWins[k].manualState = 'closed';
         if (xpWins[k].tab) xpWins[k].tab.hidden = true;
       });
     }
   }
 
-  // Keep dynamic app windows (Terminal / ReadMe / Paint) in sync
-  ['terminal', 'readme', 'paint'].forEach((k) => {
+  // Keep dynamic app windows in sync
+  dynamicXpKeys.forEach((k) => {
     const w = xpWins[k];
+    if (!w) return;
     if (w.manualState === 'open' && p < 0.80) setWinState(w.el, true, 1);
     else setWinState(w.el, false, 0.9);
   });
@@ -2804,7 +3893,7 @@ function updateXpChoreography() {
 
       biosPageSection.style.opacity = String(Math.min(1, popRaw * 1.8));
       biosPageSection.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-      biosPageSection.style.filter = `brightness(${brightness.toFixed(2)}) blur(${blurPx.toFixed(1)}px)`;
+      biosPageSection.style.filter = `brightness(${brightness.toFixed(2)})`;
       biosPageSection.style.borderRadius = `${radiusPx.toFixed(1)}px`;
       biosPageSection.style.boxShadow =
         haloAlpha > 0.02
@@ -2814,8 +3903,8 @@ function updateXpChoreography() {
   }
 }
 
-window.addEventListener('scroll', updateXpChoreography, { passive: true });
 if (lenis) lenis.on('scroll', updateXpChoreography);
+else window.addEventListener('scroll', updateXpChoreography, { passive: true });
 updateXpChoreography();
 
 /* --- BIOS Page: Interactive Map (Google Maps Tiles via Leaflet) --- */
@@ -2862,7 +3951,7 @@ if (biosMapEl && typeof L !== 'undefined') {
   let mapPinTimer = null;
   const srmMarker = L.marker(srmCoords, { icon: pinIcon })
     .addTo(map)
-    .bindPopup('<strong>SRM Institute of Science and Technology</strong><br>Ramapuram Campus, Bharathi Salai<br>Chennai – 600 089, Tamil Nadu');
+    .bindPopup('<strong>SRM Institute of Science and Technology</strong><br>Main Block · Ramapuram Campus, Bharathi Salai<br>Chennai – 600 089, Tamil Nadu');
 
   srmMarker.on('click', () => {
     mapPinClicks += 1;
@@ -2873,6 +3962,46 @@ if (biosMapEl && typeof L !== 'undefined') {
       soundEngine.biosBeep(740, 0.05, 0.05);
       showEggToast('Attendance check: 74.9% — better attend the next KITE session.', 'map-attendance');
     }
+  });
+
+  // Toggleable SRM Ramapuram Campus Landmark Pins
+  const makeLandmarkIcon = (emoji, bg) => L.divIcon({
+    className: 'bios-landmark-pin',
+    html: `<span style="display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:${bg};color:#fff;border:2px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.4);font-size:14px">${emoji}</span>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -16]
+  });
+
+  const landmarkMarkers = {
+    main: srmMarker,
+    auditorium: L.marker([13.03365, 80.17995], { icon: makeLandmarkIcon('🎤', '#7c3aed') })
+      .bindPopup('<strong>TRS Auditorium</strong><br>Keynotes, Pitch Perfect &amp; Flagship Events'),
+    lab: L.marker([13.03215, 80.17825], { icon: makeLandmarkIcon('💻', '#059669') })
+      .bindPopup('<strong>KITE Hangout &amp; Lab</strong><br>Weekly sprints, code jams &amp; builder meetups')
+  };
+
+  document.querySelectorAll('.bios-pin-btn[data-pin]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.pin;
+      const marker = landmarkMarkers[key];
+      if (!marker) return;
+      const active = btn.classList.toggle('active');
+      btn.setAttribute('aria-pressed', String(active));
+      soundEngine.biosBeep(active ? 940 : 620, 0.035, 0.045);
+      if (active) {
+        marker.addTo(map);
+        map.flyTo(marker.getLatLng(), 17, { duration: 0.7 });
+        marker.openPopup();
+      } else {
+        map.removeLayer(marker);
+      }
+    });
+  });
+
+  document.querySelector('#bios-map-reset')?.addEventListener('click', () => {
+    soundEngine.biosBeep(800, 0.035, 0.045);
+    map.flyTo(srmCoords, 16, { duration: 0.7 });
   });
 
   let isSatellite = false;
@@ -2947,3 +4076,2558 @@ window.addEventListener('keydown', (e) => {
     }
   }
 });
+
+/* --- Floating Chapter Scrubber Rail --- */
+const chapterRail = document.querySelector('#chapter-rail');
+const railDots = [...document.querySelectorAll('.rail-dot[data-chapter]')];
+
+function jumpToChapter(key) {
+  soundEngine.xpClick();
+  if (key === 'boot') {
+    if (lenis) lenis.scrollTo(0, { duration: 0.9 });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (key === 'vinyl' && storyStage) {
+    const maxScroll = Math.max(1, storyStage.offsetHeight - window.innerHeight);
+    const targetY = storyStage.offsetTop + maxScroll * 0.44;
+    if (lenis) lenis.scrollTo(targetY, { duration: 0.9 });
+    else window.scrollTo({ top: targetY, behavior: 'smooth' });
+  } else if (key === 'diary') {
+    const el = document.querySelector('#what-we-do');
+    if (el) (lenis ? lenis.scrollTo(el) : el.scrollIntoView({ behavior: 'smooth' }));
+  } else if (key === 'alley') {
+    const el = document.querySelector('#events');
+    if (el) (lenis ? lenis.scrollTo(el) : el.scrollIntoView({ behavior: 'smooth' }));
+  } else if (key === 'xp') {
+    const el = document.querySelector('#desktop');
+    if (el) (lenis ? lenis.scrollTo(el) : el.scrollIntoView({ behavior: 'smooth' }));
+  } else if (key === 'bios') {
+    const el = document.querySelector('#contact');
+    if (el) (lenis ? lenis.scrollTo(el) : el.scrollIntoView({ behavior: 'smooth' }));
+  }
+}
+
+railDots.forEach((dot) => {
+  dot.addEventListener('click', () => jumpToChapter(dot.dataset.chapter));
+});
+
+function syncChapterRail() {
+  if (!chapterRail) return;
+  const vh = window.innerHeight;
+  let active = 'boot';
+  const rContact = biosPageSection?.getBoundingClientRect();
+  const rXp = xpStage?.getBoundingClientRect();
+  const rAlley = alleyStage?.getBoundingClientRect();
+  const rDiary = diaryStage?.getBoundingClientRect();
+  const rHome = storyStage?.getBoundingClientRect();
+
+  if (rContact && rContact.top < vh * 0.55) active = 'bios';
+  else if (rXp && rXp.top < vh * 0.55) active = 'xp';
+  else if (rAlley && rAlley.top < vh * 0.55) active = 'alley';
+  else if (rDiary && rDiary.top < vh * 0.55) active = 'diary';
+  else if (rHome) {
+    const maxS = Math.max(1, storyStage.offsetHeight - vh);
+    const pHome = Math.max(0, Math.min(1, -rHome.top / maxS));
+    active = pHome >= 0.30 ? 'vinyl' : 'boot';
+  }
+  railDots.forEach((d) => d.classList.toggle('active', d.dataset.chapter === active));
+  chapterRail.classList.toggle('on-bios', active === 'bios');
+}
+if (lenis) lenis.on('scroll', syncChapterRail);
+else window.addEventListener('scroll', syncChapterRail, { passive: true });
+syncChapterRail();
+
+/* --- Join KITE Quick Buttons (Start Menu & Welcome Balloon) --- */
+document.querySelector('#sm-join-kite')?.addEventListener('click', () => {
+  openXpWin('kitebook');
+  navigateIe('kitebook');
+});
+document.querySelector('#balloon-join')?.addEventListener('click', () => {
+  if (xpBalloon) xpBalloon.hidden = true;
+  openXpWin('kitebook');
+  navigateIe('kitebook');
+});
+
+/* --- BIOS Email Copy-to-Clipboard [COPIED ✓], Arrow Navigation & F10 Reboot --- */
+const biosRows = [...document.querySelectorAll('.bios-page a.bios-row')];
+const biosEmailRow = document.querySelector('#bios-email-row');
+const biosEmailVal = document.querySelector('#bios-email-val');
+let biosKbdIdx = -1;
+let emailResetTimer = null;
+
+biosEmailRow?.addEventListener('click', (e) => {
+  e.preventDefault();
+  const addr = 'kite.srmrmp@gmail.com';
+  const showCopied = () => {
+    soundEngine.biosBeep(1180, 0.055, 0.06);
+    if (biosEmailVal) biosEmailVal.textContent = '[COPIED ✓]';
+    clearTimeout(emailResetTimer);
+    emailResetTimer = setTimeout(() => {
+      if (biosEmailVal) biosEmailVal.textContent = '[kite.srmrmp@gmail.com]';
+    }, 2200);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(addr).then(showCopied).catch(showCopied);
+  } else {
+    showCopied();
+  }
+});
+
+function replayBiosReboot() {
+  soundEngine.biosBeep(880, 0.08, 0.07);
+  if (biosOverlay && !biosOverlay.hidden) biosOverlay.hidden = true;
+  if (loader) {
+    loader.classList.remove('done');
+    if (loadPct) loadPct.textContent = '0%';
+    if (bootLog) bootLog.textContent = 'SAVING CMOS SETTINGS...';
+    let rp = 0;
+    const steps = ['SAVING CMOS SETTINGS...', 'RESETTING BUS...', 'REBOOTING SYNÉCHEIA XP...', 'READY.'];
+    const rTimer = setInterval(() => {
+      rp = Math.min(100, rp + 8);
+      if (loadPct) loadPct.textContent = `${rp}%`;
+      if (bootLog) bootLog.textContent = steps[Math.min(steps.length - 1, Math.floor((rp / 100) * steps.length))];
+      if (rp >= 100) {
+        clearInterval(rTimer);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        if (lenis) lenis.scrollTo(0, { immediate: true });
+        setTimeout(() => loader.classList.add('done'), 260);
+      }
+    }, 75);
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+document.querySelector('#bios-f10-reboot')?.addEventListener('click', replayBiosReboot);
+document.querySelector('#bios-overlay-reboot')?.addEventListener('click', replayBiosReboot);
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F10') {
+    e.preventDefault();
+    replayBiosReboot();
+    return;
+  }
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || !biosPageSection || !biosRows.length) return;
+  const r = biosPageSection.getBoundingClientRect();
+  const onBios = r.top < window.innerHeight * 0.6 && r.bottom > window.innerHeight * 0.2;
+  if (!onBios) return;
+
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (e.key === 'ArrowDown') biosKbdIdx = (biosKbdIdx + 1) % biosRows.length;
+    else biosKbdIdx = (biosKbdIdx - 1 + biosRows.length) % biosRows.length;
+    biosRows.forEach((row, i) => row.classList.toggle('is-kbd-selected', i === biosKbdIdx));
+    soundEngine.biosBeep(920, 0.028, 0.045);
+  } else if (e.key === 'Enter' && biosKbdIdx >= 0 && biosRows[biosKbdIdx]) {
+    e.preventDefault();
+    biosRows[biosKbdIdx].click();
+  }
+});
+
+/* =========================================================
+   Synécheia XP Desktop Upgrades Suite
+   1. Right-Click Context Menu -> Display Properties & Sticky Notes
+   2. Recycle Bin of Rejected Ideas
+   3. MSN / Yahoo-Style KITE Messenger (with Nudge!)
+   4. Floating Winamp-Style 3-Band EQ Player
+   5. XP Arcade (KiteRun.exe + Attendance Sweeper)
+   6. Digital Builder ID Pass Generator (1080×1920 Story PNG)
+   ========================================================= */
+(() => {
+  if (!xpBg) return;
+
+  /* --- 1. Right-Click Context Menu, Sticky Notes & Display Properties --- */
+  const ctxMenu = document.querySelector('#xp-ctx-menu');
+  const iconsEl = document.querySelector('#xp-left-icons');
+  const stickyLayer = document.querySelector('#xp-sticky-layer');
+  const crtOverlay = document.querySelector('#xp-crt-overlay');
+  const dispPreview = document.querySelector('#disp-preview');
+  const crtRange = document.querySelector('#disp-crt-range');
+  const crtValEl = document.querySelector('#disp-crt-val');
+
+  const DISPLAY_KEY = 'kite-xp-display-v1';
+  const NOTES_KEY = 'kite-xp-notes-v1';
+
+  let dispPrefs = { wp: 'bliss', crt: 20 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) || 'null');
+    if (saved && typeof saved === 'object') dispPrefs = { ...dispPrefs, ...saved };
+  } catch (_) {}
+
+  function applyDisplayPrefs(paintUrl = null) {
+    xpBg.classList.remove('wp-midnight', 'wp-alley', 'wp-amber');
+    dispPreview?.classList.remove('wp-midnight', 'wp-alley', 'wp-amber');
+    xpBg.style.backgroundImage = '';
+    if (dispPreview) dispPreview.style.backgroundImage = '';
+
+    if (dispPrefs.wp === 'paint' && (paintUrl || dispPrefs.paintData)) {
+      const url = paintUrl || dispPrefs.paintData;
+      dispPrefs.paintData = url;
+      xpBg.style.backgroundImage = `url('${url}')`;
+      xpBg.style.backgroundSize = 'cover';
+      xpBg.style.backgroundPosition = 'center';
+      if (dispPreview) {
+        dispPreview.style.backgroundImage = `url('${url}')`;
+        dispPreview.style.backgroundSize = 'cover';
+      }
+    } else if (dispPrefs.wp !== 'bliss') {
+      xpBg.classList.add(`wp-${dispPrefs.wp}`);
+      dispPreview?.classList.add(`wp-${dispPrefs.wp}`);
+    }
+
+    const crtPct = Math.max(0, Math.min(100, Number(dispPrefs.crt) || 0));
+    if (crtOverlay) crtOverlay.style.opacity = (crtPct / 100).toFixed(2);
+    if (crtRange) crtRange.value = String(crtPct);
+    if (crtValEl) crtValEl.textContent = `${crtPct}%`;
+
+    document.querySelectorAll('#disp-wallpapers .wp-chip').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.wp === dispPrefs.wp);
+    });
+    try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(dispPrefs)); } catch (_) {}
+  }
+
+  applyDisplayPrefs();
+
+  document.querySelectorAll('#disp-wallpapers .wp-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      soundEngine.xpClick();
+      const wp = chip.dataset.wp;
+      if (wp === 'paint') {
+        const pc = document.querySelector('#paint-canvas');
+        if (!pc) return;
+        dispPrefs.wp = 'paint';
+        applyDisplayPrefs(pc.toDataURL('image/png'));
+        showEggToast('Desktop wallpaper updated with your XP Paint art!', 'paint-wallpaper');
+      } else {
+        dispPrefs.wp = wp;
+        applyDisplayPrefs();
+      }
+    });
+  });
+
+  crtRange?.addEventListener('input', () => {
+    dispPrefs.crt = Number(crtRange.value);
+    applyDisplayPrefs();
+  });
+  document.querySelector('#disp-apply')?.addEventListener('click', () => closeXpWin('display'));
+  document.querySelector('#disp-reset')?.addEventListener('click', () => {
+    dispPrefs = { wp: 'bliss', crt: 20 };
+    applyDisplayPrefs();
+    soundEngine.xpClick();
+  });
+
+  // Sticky Notes
+  const noteColors = ['', 'note-mint', 'note-pink', 'note-sky'];
+  const noteSwatches = ['#fef08a', '#bbf7d0', '#fbcfe8', '#bae6fd'];
+  let notes = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTES_KEY) || '[]');
+    if (Array.isArray(raw)) notes = raw;
+  } catch (_) {}
+
+  function saveNotes() {
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch (_) {}
+  }
+
+  function mountNote(note) {
+    if (!stickyLayer) return;
+    const el = document.createElement('div');
+    el.className = `xp-note ${note.color || ''}`.trim();
+    el.style.left = `${note.x}px`;
+    el.style.top = `${note.y}px`;
+    el.innerHTML = `
+      <div class="xp-note-head">
+        <div class="xp-note-colors">${noteColors.map((cls, i) => `<button type="button" data-nc="${cls}" style="background:${noteSwatches[i]}" aria-label="Note color"></button>`).join('')}</div>
+        <button type="button" class="xp-note-close" aria-label="Delete sticky note">✕</button>
+      </div>
+      <textarea placeholder="Write a quick campus note..."></textarea>
+    `;
+    const ta = el.querySelector('textarea');
+    ta.value = note.text || '';
+    ta.addEventListener('input', () => {
+      note.text = ta.value;
+      saveNotes();
+    });
+    el.querySelectorAll('[data-nc]').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        note.color = sw.dataset.nc;
+        el.className = `xp-note ${note.color || ''}`.trim();
+        saveNotes();
+      });
+    });
+    el.querySelector('.xp-note-close')?.addEventListener('click', () => {
+      notes = notes.filter((n) => n.id !== note.id);
+      saveNotes();
+      el.remove();
+      soundEngine.xpClose();
+    });
+
+    const head = el.querySelector('.xp-note-head');
+    let dragOff = null;
+    head?.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const lr = stickyLayer.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      dragOff = { x: e.clientX - er.left, y: e.clientY - er.top, lr };
+      head.setPointerCapture(e.pointerId);
+    });
+    head?.addEventListener('pointermove', (e) => {
+      if (!dragOff || !head.hasPointerCapture(e.pointerId)) return;
+      const nx = Math.max(8, Math.min(dragOff.lr.width - el.offsetWidth - 8, e.clientX - dragOff.lr.left - dragOff.x));
+      const ny = Math.max(8, Math.min(dragOff.lr.height - el.offsetHeight - 8, e.clientY - dragOff.lr.top - dragOff.y));
+      note.x = Math.round(nx);
+      note.y = Math.round(ny);
+      el.style.left = `${note.x}px`;
+      el.style.top = `${note.y}px`;
+    });
+    head?.addEventListener('lostpointercapture', () => {
+      if (dragOff) {
+        dragOff = null;
+        saveNotes();
+      }
+    });
+
+    stickyLayer.appendChild(el);
+  }
+
+  notes.forEach(mountNote);
+
+  function addStickyNote(x, y) {
+    const lr = stickyLayer?.getBoundingClientRect();
+    const note = {
+      id: `n_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      text: '',
+      color: '',
+      x: Math.max(190, Math.min((lr?.width || 700) - 210, x ?? 260)),
+      y: Math.max(24, Math.min((lr?.height || 450) - 180, y ?? 90))
+    };
+    notes.push(note);
+    saveNotes();
+    mountNote(note);
+    soundEngine.xpOpen();
+  }
+
+  // Right-click handler on XP desktop wallpaper
+  let lastCtxPos = { x: 260, y: 90 };
+  xpBg.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.xp-choreo-win, .xp-taskbar, .xp-start-menu, .xp-note, .xp-calendar, input, textarea')) return;
+    e.preventDefault();
+    if (!ctxMenu) return;
+    const r = xpBg.getBoundingClientRect();
+    const lx = Math.max(8, Math.min(r.width - 205, e.clientX - r.left));
+    const ly = Math.max(8, Math.min(r.height - 175, e.clientY - r.top));
+    lastCtxPos = { x: lx, y: ly };
+    ctxMenu.style.left = `${lx}px`;
+    ctxMenu.style.top = `${ly}px`;
+    ctxMenu.hidden = false;
+    toggleXpStartMenu(false);
+    soundEngine.xpClick();
+  });
+  xpBg.addEventListener('click', (e) => {
+    if (ctxMenu && !e.target.closest('#xp-ctx-menu')) ctxMenu.hidden = true;
+  });
+  ctxMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctxMenu.hidden = true;
+      const act = btn.dataset.ctx;
+      if (act === 'refresh') {
+        iconsEl?.classList.add('is-refreshing');
+        soundEngine.xpClick();
+        setTimeout(() => iconsEl?.classList.remove('is-refreshing'), 170);
+      } else if (act === 'arrange') {
+        iconsEl?.classList.toggle('is-arranged');
+        soundEngine.xpClick();
+      } else if (act === 'sticky') {
+        addStickyNote(lastCtxPos.x, lastCtxPos.y);
+      } else if (act === 'properties') {
+        openXpWin('display');
+      }
+    });
+  });
+
+  /* --- 2. Recycle Bin of Rejected Ideas --- */
+  const trashedFiles = [
+    { ico: '🖼️', name: 'final_final_poster_v7.psd', size: '482 MB', note: 'Definitely the final one. Until someone moved the logo 2px left.' },
+    { ico: '📊', name: 'bunk_plan.xlsx', size: '42 KB', note: 'Live formula calculating exact classes needed to stay above 75.0%.' },
+    { ico: '💸', name: 'budget_lol.csv', size: '18 KB', note: 'Line 1: Samosas & chai (94% of total event budget).' },
+    { ico: '💡', name: 'hackathon_idea_4am.txt', size: '6 KB', note: '"Uber, but for borrowing a USB-C charger during midterms."' },
+    { ico: '🎵', name: 'unused_intro_dubstep.wav', size: '91 MB', note: 'Unanimously vetoed before the speaker even finished plugging in.' },
+    { ico: '📽️', name: 'pitch_deck_comic_sans.ppt', size: '14 MB', note: 'Deleted immediately after the Design Lead looked at slide 1.' }
+  ];
+  let rbItems = [...trashedFiles];
+  const rbList = document.querySelector('#rb-list');
+  const rbCount = document.querySelector('#rb-count');
+  const rbStatus = document.querySelector('#rb-status');
+  const rbDialog = document.querySelector('#rb-dialog');
+  const rbIcon = document.querySelector('#icon-recycle span');
+
+  function renderRecycleBin() {
+    if (!rbList) return;
+    if (rbCount) rbCount.textContent = `${rbItems.length} object(s)`;
+    if (rbIcon) rbIcon.textContent = rbItems.length ? '🗑️' : '🪣';
+    if (!rbItems.length) {
+      rbList.innerHTML = '<div class="rb-empty-msg">Recycle Bin is spotless. All questionable ideas successfully purged.</div>';
+      if (rbStatus) rbStatus.textContent = '0 objects remaining — click "Restore All" if you miss the chaos.';
+      return;
+    }
+    rbList.innerHTML = rbItems.map((f, idx) => `
+      <button type="button" class="rb-file" data-rb-idx="${idx}">
+        <span>${f.ico}</span>
+        <b>${escapeHtml(f.name)}</b>
+        <small>${f.size}</small>
+      </button>
+    `).join('');
+    rbList.querySelectorAll('.rb-file').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rbList.querySelectorAll('.rb-file').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const f = rbItems[Number(btn.dataset.rbIdx)];
+        if (f && rbStatus) rbStatus.textContent = `${f.name} — ${f.note}`;
+        soundEngine.xpClick();
+      });
+    });
+  }
+  renderRecycleBin();
+
+  document.querySelector('#rb-empty-btn')?.addEventListener('click', () => {
+    if (!rbItems.length) return;
+    if (rbDialog) rbDialog.hidden = false;
+    soundEngine.xpClick();
+  });
+  document.querySelector('#rb-dlg-x')?.addEventListener('click', () => { if (rbDialog) rbDialog.hidden = true; });
+  document.querySelector('#rb-dlg-no')?.addEventListener('click', () => { if (rbDialog) rbDialog.hidden = true; });
+  document.querySelector('#rb-dlg-yes')?.addEventListener('click', () => {
+    if (rbDialog) rbDialog.hidden = true;
+    rbItems = [];
+    renderRecycleBin();
+    soundEngine.xpClose();
+    showEggToast('Recycle Bin emptied — comic sans permanently defeated.', 'recycle-empty');
+  });
+  document.querySelector('#rb-restore-btn')?.addEventListener('click', () => {
+    rbItems = [...trashedFiles];
+    renderRecycleBin();
+    soundEngine.xpOpen();
+    if (rbStatus) rbStatus.textContent = 'All 6 questionable artifacts safely restored.';
+  });
+
+  /* --- 3. MSN / Yahoo-Style KITE Messenger --- */
+  const msnLog = document.querySelector('#msn-log');
+  const msnForm = document.querySelector('#msn-form');
+  const msnInput = document.querySelector('#msn-input');
+  const msnWin = document.querySelector('#win-messenger');
+  const msnNudgeBtn = document.querySelector('#msn-nudge-btn');
+  const msnNameEl = document.querySelector('#msn-active-name');
+
+  const msnBuddies = {
+    kitebot: { name: 'KITE Bot (kite.bot@srmrmp.edu)', hello: 'Hey! Ask me how to join KITE or click any FAQ chip below — or hit Nudge! ⚡' },
+    design: { name: 'Design Lead (design@srmrmp.edu)', hello: 'Busy nudging kerning by 0.5px. Ask anything about Design & UI/UX!' },
+    tech: { name: 'Tech Lead (tech@srmrmp.edu)', hello: 'If it works on localhost, ship it. Curious about the Technical wing?' },
+    events: { name: 'Events Head (events@srmrmp.edu)', hello: 'Setting up chairs & samosas for the next workshop. Ask about Events!' }
+  };
+  const msnFaqs = {
+    join: 'Recruitments open every semester at SRM Ramapuram! Follow @kite_srmrmp or drop your email in the BIOS section below.',
+    tech: 'Technical builds web, mobile, cloud, AI prototypes, and open-source tools (React, Flutter, Node, DevOps).',
+    design: 'Design crafts posters, motion graphics, brand systems, and Figma UI for every flagship event & web drop.',
+    events: 'Events & Ops turns crazy whiteboard ideas into hackathons, demo days, and late-night jams.',
+    outreach: 'Outreach connects us with alumni, founders, sponsors, and campus communities across Chennai!'
+  };
+
+  function appendMsn(author, text, cls = '') {
+    if (!msnLog) return;
+    const div = document.createElement('div');
+    div.className = `msn-msg ${cls}`.trim();
+    div.innerHTML = author ? `<b>${escapeHtml(author)} says:</b>${escapeHtml(text)}` : escapeHtml(text);
+    msnLog.appendChild(div);
+    msnLog.scrollTop = msnLog.scrollHeight;
+  }
+
+  let activeBuddy = 'kitebot';
+  appendMsn('KITE Bot', msnBuddies.kitebot.hello);
+
+  document.querySelectorAll('.msn-buddy').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeBuddy = btn.dataset.buddy || 'kitebot';
+      document.querySelectorAll('.msn-buddy').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const b = msnBuddies[activeBuddy];
+      if (msnNameEl && b) msnNameEl.textContent = b.name;
+      appendMsn(btn.querySelector('b')?.textContent || 'Buddy', b.hello);
+      soundEngine.xpClick();
+    });
+  });
+
+  document.querySelectorAll('#msn-presets [data-q]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const q = chip.dataset.q;
+      appendMsn('You', chip.textContent, 'is-me');
+      soundEngine.xpClick();
+      setTimeout(() => appendMsn('KITE Bot', msnFaqs[q] || msnFaqs.join), 280);
+    });
+  });
+
+  msnForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const txt = msnInput?.value.trim();
+    if (!txt) return;
+    appendMsn('You', txt, 'is-me');
+    msnInput.value = '';
+    const low = txt.toLowerCase();
+    let reply = 'Good question! Click a preset FAQ chip above, or reach out via kite.srmrmp@gmail.com.';
+    if (low.includes('join') || low.includes('recruit') || low.includes('apply')) reply = msnFaqs.join;
+    else if (low.includes('tech') || low.includes('code') || low.includes('web')) reply = msnFaqs.tech;
+    else if (low.includes('design') || low.includes('figma')) reply = msnFaqs.design;
+    else if (low.includes('event') || low.includes('hack')) reply = msnFaqs.events;
+    else if (low.includes('outreach') || low.includes('pr')) reply = msnFaqs.outreach;
+    else if (low.includes('attendance')) reply = '74.9%? Bold move. Come to the next KITE session anyway!';
+    else if (low.includes('messi') || low.includes('goat')) reply = 'ENCARA MESSI! 8× Ballon d\'Or confirmed.';
+    else if (low.includes('samosa') || low.includes('pizza') || low.includes('chai')) reply = 'Always on the budget spreadsheet (94% allocation).';
+    setTimeout(() => appendMsn('KITE Bot', reply), 320);
+  });
+
+  msnNudgeBtn?.addEventListener('click', () => {
+    if (!msnWin) return;
+    ensureSoundReady();
+    soundEngine.nudgeBuzz();
+    msnWin.classList.remove('is-nudging');
+    void msnWin.getBoundingClientRect();
+    msnWin.classList.add('is-nudging');
+    appendMsn('', '⚡ You have just sent a Nudge!', 'is-nudge');
+    showEggToast('Buzz! Classic 2006 MSN Nudge delivered.', 'msn-nudge');
+    msnNudgeBtn.disabled = true;
+    setTimeout(() => { msnNudgeBtn.disabled = false; }, 1400);
+  });
+
+  /* --- 4. Floating Winamp-Style 3-Band EQ Player --- */
+  const waWin = document.querySelector('#win-winamp');
+  const waTime = document.querySelector('#wa-time');
+  const waTrack = document.querySelector('#wa-track');
+  const waSpec = document.querySelector('#winamp-spec');
+  const waBass = document.querySelector('#wa-bass');
+  const waMid = document.querySelector('#wa-mid');
+  const waTreble = document.querySelector('#wa-treble');
+  const waSkins = ['green', 'cyan', 'amber'];
+  let waSkinIdx = 0;
+  const waBins = new Uint8Array(64);
+  const lpKeysOrder = ['classic', 'lofi', 'demo'];
+
+  function syncWaEq() {
+    const b = Number(waBass?.value || 0);
+    const m = Number(waMid?.value || 0);
+    const tr = Number(waTreble?.value || 0);
+    document.querySelector('#wa-bass-val').textContent = `${b >= 0 ? '+' : ''}${b}dB`;
+    document.querySelector('#wa-mid-val').textContent = `${m >= 0 ? '+' : ''}${m}dB`;
+    document.querySelector('#wa-treble-val').textContent = `${tr >= 0 ? '+' : ''}${tr}dB`;
+    soundEngine.setUserEq(b, m, tr);
+  }
+  [waBass, waMid, waTreble].forEach((sl) => sl?.addEventListener('input', () => {
+    ensureSoundReady();
+    syncWaEq();
+  }));
+  document.querySelector('#wa-eq-flat')?.addEventListener('click', () => {
+    if (waBass) waBass.value = '0';
+    if (waMid) waMid.value = '0';
+    if (waTreble) waTreble.value = '0';
+    syncWaEq();
+    soundEngine.xpClick();
+  });
+  document.querySelector('#wa-play')?.addEventListener('click', () => {
+    ensureSoundReady();
+    if (turntablePaused) toggleTurntablePause(true);
+    if (turntableAudio) {
+      turntableAudio.volume = 0.8;
+      turntableAudio.play().catch(() => {});
+    }
+    soundEngine.xpClick();
+  });
+  document.querySelector('#wa-pause')?.addEventListener('click', () => {
+    if (!turntablePaused) toggleTurntablePause(false);
+    turntableAudio?.pause();
+    soundEngine.xpClick();
+  });
+  document.querySelector('#wa-stop')?.addEventListener('click', () => {
+    if (turntableAudio) {
+      turntableAudio.pause();
+      try { turntableAudio.currentTime = 0; } catch (_) {}
+    }
+    soundEngine.xpClick();
+  });
+  document.querySelector('#wa-prev')?.addEventListener('click', () => {
+    const idx = lpKeysOrder.indexOf(activeLpKey);
+    selectLp(lpKeysOrder[(idx - 1 + lpKeysOrder.length) % lpKeysOrder.length]);
+  });
+  document.querySelector('#wa-next')?.addEventListener('click', () => {
+    const idx = lpKeysOrder.indexOf(activeLpKey);
+    selectLp(lpKeysOrder[(idx + 1) % lpKeysOrder.length]);
+  });
+  document.querySelector('#wa-skin-btn')?.addEventListener('click', () => {
+    waSkinIdx = (waSkinIdx + 1) % waSkins.length;
+    if (waWin) waWin.dataset.skin = waSkins[waSkinIdx];
+    soundEngine.xpClick();
+  });
+
+  function renderWinampLoop() {
+    if (isXpWinVisible('winamp')) {
+      if (waTime && turntableAudio) waTime.textContent = fmtTime(turntableAudio.currentTime);
+      if (waTrack) {
+        const idx = lpKeysOrder.indexOf(activeLpKey) + 1;
+        waTrack.textContent = `0${idx}. ${(lpProfiles[activeLpKey]?.label || 'SYNÉCHEIA OST')} — KITE SRM`;
+      }
+      if (waSpec) {
+        const ctx = waSpec.getContext('2d');
+        const w = waSpec.width;
+        const h = waSpec.height;
+        ctx.clearRect(0, 0, w, h);
+        const playing = turntableAudio && !turntableAudio.paused;
+        const hasFft = playing && soundEngine.getAnalyserData(waBins);
+        const skin = waWin?.dataset.skin || 'green';
+        const col = skin === 'cyan' ? '#22d3ee' : skin === 'amber' ? '#fbbf24' : '#00ff66';
+        ctx.fillStyle = col;
+        const bars = 20;
+        const bw = Math.floor(w / bars) - 1;
+        for (let i = 0; i < bars; i += 1) {
+          let v = 0.08;
+          if (playing) {
+            v = hasFft ? waBins[Math.min(waBins.length - 1, i * 2)] / 255 : (Math.sin(performance.now() * 0.009 + i * 0.6) * 0.5 + 0.5) * 0.72 + 0.12;
+          }
+          const bh = Math.max(2, Math.round(v * (h - 4)));
+          ctx.fillRect(i * (bw + 1) + 2, h - bh - 2, bw, bh);
+        }
+      }
+    }
+    requestAnimationFrame(renderWinampLoop);
+  }
+  requestAnimationFrame(renderWinampLoop);
+
+  /* --- 5. XP Arcade: KiteRun.exe & Attendance Sweeper --- */
+  const arcBestEl = document.querySelector('#arc-best');
+  const krCanvas = document.querySelector('#kiterun-canvas');
+  const krOverlay = document.querySelector('#kiterun-overlay');
+  const krStartBtn = document.querySelector('#kiterun-start');
+  const KR_BEST_KEY = 'kite-run-best-v1';
+  const SW_BEST_KEY = 'kite-sweeper-best-v1';
+  let krBest = Number(localStorage.getItem(KR_BEST_KEY) || 0) || 0;
+  let swBest = Number(localStorage.getItem(SW_BEST_KEY) || 0) || 0;
+  let activeArcade = 'kiterun';
+
+  function updateArcadeBest() {
+    if (!arcBestEl) return;
+    arcBestEl.textContent = activeArcade === 'kiterun' ? `BEST: ${krBest}` : (swBest ? `BEST: ${swBest}s` : 'BEST: —');
+  }
+  updateArcadeBest();
+
+  document.querySelectorAll('.arc-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeArcade = tab.dataset.game;
+      document.querySelectorAll('.arc-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      document.querySelector('#panel-kiterun').hidden = activeArcade !== 'kiterun';
+      document.querySelector('#panel-sweeper').hidden = activeArcade !== 'sweeper';
+      updateArcadeBest();
+      soundEngine.xpClick();
+    });
+  });
+
+  // KiteRun.exe (Flappy-Kite past SRM campus blocks)
+  let krState = { running: false, y: 140, vy: 0, score: 0, blocks: [], tick: 0 };
+  const blockLabels = ['MAIN', 'ADMIN', 'AUDI', 'TECH'];
+
+  function startKiteRun() {
+    krState = { running: true, y: 135, vy: -3.2, score: 0, blocks: [], tick: 0 };
+    if (krOverlay) krOverlay.hidden = true;
+    soundEngine.xpOpen();
+  }
+  function flapKite() {
+    if (!krState.running) return;
+    krState.vy = -5.4;
+    soundEngine.biosBeep(640, 0.025, 0.03);
+  }
+  krStartBtn?.addEventListener('click', startKiteRun);
+  krCanvas?.addEventListener('pointerdown', flapKite);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && isXpWinVisible('arcade') && activeArcade === 'kiterun' && krState.running) {
+      e.preventDefault();
+      flapKite();
+    }
+  });
+
+  function drawKiteRunFrame() {
+    if (krCanvas && isXpWinVisible('arcade') && activeArcade === 'kiterun') {
+      const ctx = krCanvas.getContext('2d');
+      const W = krCanvas.width;
+      const H = krCanvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#0f172a');
+      sky.addColorStop(0.65, '#1e3a5f');
+      sky.addColorStop(1, '#334155');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+
+      if (krState.running) {
+        krState.tick += 1;
+        krState.vy += 0.27;
+        krState.y += krState.vy;
+        if (krState.tick % 92 === 0) {
+          const gap = 96;
+          const topH = 38 + Math.random() * (H - gap - 90);
+          krState.blocks.push({
+            x: W + 10,
+            w: 52,
+            topH,
+            gap,
+            passed: false,
+            label: blockLabels[Math.floor(Math.random() * blockLabels.length)]
+          });
+        }
+        krState.blocks.forEach((b) => { b.x -= 2.35; });
+        krState.blocks = krState.blocks.filter((b) => b.x + b.w > -10);
+
+        const kx = 110;
+        const ky = krState.y;
+        let hit = ky < 12 || ky > H - 18;
+        krState.blocks.forEach((b) => {
+          if (!b.passed && b.x + b.w < kx) {
+            b.passed = true;
+            krState.score += 1;
+            soundEngine.biosBeep(920, 0.03, 0.03);
+          }
+          if (kx + 11 > b.x && kx - 11 < b.x + b.w) {
+            if (ky - 10 < b.topH || ky + 10 > b.topH + b.gap) hit = true;
+          }
+        });
+        if (hit) {
+          krState.running = false;
+          if (krState.score > krBest) {
+            krBest = krState.score;
+            try { localStorage.setItem(KR_BEST_KEY, String(krBest)); } catch (_) {}
+            updateArcadeBest();
+          }
+          soundEngine.xpClose();
+          if (krOverlay) {
+            krOverlay.hidden = false;
+            krOverlay.querySelector('strong').textContent = `GAME OVER · ${krState.score}`;
+            krOverlay.querySelector('p').innerHTML = `Best score: <b>${krBest}</b> · Crashed into campus block!`;
+            krOverlay.querySelector('button').textContent = 'RETRY';
+          }
+        }
+      }
+
+      krState.blocks.forEach((b) => {
+        ctx.fillStyle = '#0f2542';
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(b.x, 0, b.w, b.topH);
+        ctx.strokeRect(b.x, 0, b.w, b.topH);
+        const by = b.topH + b.gap;
+        ctx.fillRect(b.x, by, b.w, H - by);
+        ctx.strokeRect(b.x, by, b.w, H - by);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.label, b.x + b.w / 2, by + 16);
+      });
+
+      const kx = 110;
+      const ky = krState.y;
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(Math.max(-0.45, Math.min(0.45, krState.vy * 0.06)));
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.quadraticCurveTo(-26, Math.sin(performance.now() * 0.012) * 8, -36, 4);
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(0, -11);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(0, 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(0, -11);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 18px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(String(krState.score), 14, 26);
+    }
+    requestAnimationFrame(drawKiteRunFrame);
+  }
+  requestAnimationFrame(drawKiteRunFrame);
+
+  // Attendance Sweeper (8x8, 10 hazards)
+  const swGrid = document.querySelector('#sw-grid');
+  const swMinesEl = document.querySelector('#sw-mines');
+  const swTimeEl = document.querySelector('#sw-time');
+  const swMsgEl = document.querySelector('#sw-msg');
+  const swResetBtn = document.querySelector('#sw-reset');
+  const swFlagBtn = document.querySelector('#sw-flag-mode');
+  const SW_SIZE = 8;
+  const SW_MINES = 10;
+  let swBoard = [];
+  let swOver = false;
+  let swStarted = false;
+  let swSec = 0;
+  let swTimer = null;
+  let swFlagMode = false;
+
+  swFlagBtn?.addEventListener('click', () => {
+    swFlagMode = !swFlagMode;
+    swFlagBtn.setAttribute('aria-pressed', String(swFlagMode));
+    soundEngine.xpClick();
+  });
+
+  function initSweeper() {
+    clearInterval(swTimer);
+    swSec = 0;
+    swStarted = false;
+    swOver = false;
+    if (swTimeEl) swTimeEl.textContent = '000s';
+    if (swResetBtn) swResetBtn.textContent = '🙂';
+    if (swMsgEl) swMsgEl.textContent = 'Avoid 74.9% attendance & surprise quizzes!';
+    swBoard = Array.from({ length: SW_SIZE * SW_SIZE }, () => ({ mine: false, rev: false, flag: false, n: 0 }));
+    let placed = 0;
+    while (placed < SW_MINES) {
+      const idx = Math.floor(Math.random() * swBoard.length);
+      if (!swBoard[idx].mine) { swBoard[idx].mine = true; placed += 1; }
+    }
+    for (let r = 0; r < SW_SIZE; r += 1) {
+      for (let c = 0; c < SW_SIZE; c += 1) {
+        const i = r * SW_SIZE + c;
+        if (swBoard[i].mine) continue;
+        let cnt = 0;
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < SW_SIZE && nc >= 0 && nc < SW_SIZE && swBoard[nr * SW_SIZE + nc].mine) cnt += 1;
+          }
+        }
+        swBoard[i].n = cnt;
+      }
+    }
+    renderSweeper();
+  }
+
+  function revealSw(idx) {
+    const cell = swBoard[idx];
+    if (!cell || cell.rev || cell.flag || swOver) return;
+    if (!swStarted) {
+      swStarted = true;
+      swTimer = setInterval(() => {
+        swSec += 1;
+        if (swTimeEl) swTimeEl.textContent = `${String(Math.min(999, swSec)).padStart(3, '0')}s`;
+      }, 1000);
+    }
+    cell.rev = true;
+    if (cell.mine) {
+      swOver = true;
+      clearInterval(swTimer);
+      swBoard.forEach((b) => { if (b.mine) b.rev = true; });
+      if (swResetBtn) swResetBtn.textContent = '😵';
+      if (swMsgEl) swMsgEl.textContent = Math.random() < 0.5 ? 'Detained! Hit 74.9% attendance.' : 'Surprise pop quiz — game over!';
+      soundEngine.xpClose();
+      renderSweeper();
+      return;
+    }
+    if (cell.n === 0) {
+      const r = Math.floor(idx / SW_SIZE);
+      const c = idx % SW_SIZE;
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr >= 0 && nr < SW_SIZE && nc >= 0 && nc < SW_SIZE) revealSw(nr * SW_SIZE + nc);
+        }
+      }
+    }
+    const safeLeft = swBoard.filter((b) => !b.mine && !b.rev).length;
+    if (safeLeft === 0) {
+      swOver = true;
+      clearInterval(swTimer);
+      if (swResetBtn) swResetBtn.textContent = '😎';
+      if (!swBest || swSec < swBest) {
+        swBest = swSec || 1;
+        try { localStorage.setItem(SW_BEST_KEY, String(swBest)); } catch (_) {}
+        updateArcadeBest();
+      }
+      if (swMsgEl) swMsgEl.textContent = `Semester cleared in ${swSec}s! 95% attendance legend.`;
+      soundEngine.playMotif([[523.25, 0, 0.14], [659.25, 0.1, 0.14], [783.99, 0.2, 0.28]]);
+    }
+    renderSweeper();
+  }
+
+  function renderSweeper() {
+    if (!swGrid) return;
+    const flags = swBoard.filter((b) => b.flag).length;
+    if (swMinesEl) swMinesEl.textContent = `⚠️ ${SW_MINES - flags}`;
+    swGrid.innerHTML = swBoard.map((b, i) => {
+      let cls = 'sw-cell';
+      let txt = '';
+      if (b.rev) {
+        cls += ' revealed';
+        if (b.mine) { cls += ' mine'; txt = '💣'; }
+        else if (b.n > 0) { cls += ` c${Math.min(4, b.n)}`; txt = String(b.n); }
+      } else if (b.flag) {
+        txt = '🚩';
+      }
+      return `<button type="button" class="${cls}" data-sw="${i}" aria-label="Cell ${i + 1}">${txt}</button>`;
+    }).join('');
+    swGrid.querySelectorAll('.sw-cell').forEach((btn) => {
+      const idx = Number(btn.dataset.sw);
+      btn.addEventListener('click', () => {
+        if (swFlagMode && !swBoard[idx].rev && !swOver) {
+          swBoard[idx].flag = !swBoard[idx].flag;
+          renderSweeper();
+          soundEngine.xpClick();
+        } else {
+          revealSw(idx);
+        }
+      });
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (swBoard[idx].rev || swOver) return;
+        swBoard[idx].flag = !swBoard[idx].flag;
+        renderSweeper();
+        soundEngine.xpClick();
+      });
+    });
+  }
+  swResetBtn?.addEventListener('click', initSweeper);
+  initSweeper();
+
+  /* --- 6. Digital Member / Visitor ID Pass Generator (1080×1920 Story PNG) --- */
+  const passCanvas = document.querySelector('#pass-canvas');
+  const passName = document.querySelector('#pass-name');
+  const passTeam = document.querySelector('#pass-team');
+  const passRole = document.querySelector('#pass-role');
+  const passBatch = document.querySelector('#pass-batch');
+  const passSerialTxt = document.querySelector('#pass-serial-txt');
+
+  const teamPalette = {
+    Technical: { a: '#38bdf8', b: '#1d4ed8', tag: 'SYS · CODE · CLOUD' },
+    Design: { a: '#fb7185', b: '#be185d', tag: 'TYPE · UI · MOTION' },
+    Events: { a: '#34d399', b: '#047857', tag: 'STAGE · OPS · JAMS' },
+    Outreach: { a: '#fbbf24', b: '#c2410c', tag: 'STORY · PR · COMMUNITY' }
+  };
+
+  function computeSerial(name, team) {
+    const seed = `${name.trim().toUpperCase()}|${team}`;
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i += 1) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const num = String(Math.abs(h) % 9000 + 1000);
+    return `KITE-26-${num}`;
+  }
+
+  function renderPass(canvas, scale = 1) {
+    if (!canvas) return '';
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    const S = scale;
+    const name = (passName?.value || 'Builder').trim() || 'Builder';
+    const team = passTeam?.value || 'Technical';
+    const role = passRole?.value || 'Builder';
+    const batch = passBatch?.value || '2026–27';
+    const serial = computeSerial(name, team);
+    const pal = teamPalette[team] || teamPalette.Technical;
+
+    if (passSerialTxt) passSerialTxt.textContent = serial;
+
+    ctx.clearRect(0, 0, W, H);
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#07090f');
+    bg.addColorStop(0.55, '#111622');
+    bg.addColorStop(1, '#080b12');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1 * S;
+    for (let x = 0; x < W; x += 36 * S) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 36 * S) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+    const glow = ctx.createRadialGradient(W * 0.5, H * 0.3, 12 * S, W * 0.5, H * 0.3, 300 * S);
+    glow.addColorStop(0, `${pal.a}55`);
+    glow.addColorStop(1, 'transparent');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    const pad = 42 * S;
+    const cw = W - pad * 2;
+    const ch = H - pad * 2;
+    ctx.fillStyle = 'rgba(18, 22, 32, 0.92)';
+    ctx.strokeStyle = pal.a;
+    ctx.lineWidth = 3 * S;
+    ctx.fillRect(pad, pad, cw, ch);
+    ctx.strokeRect(pad, pad, cw, ch);
+
+    ctx.fillStyle = '#07090f';
+    ctx.fillRect(W / 2 - 42 * S, pad + 26 * S, 84 * S, 18 * S);
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1.5 * S;
+    ctx.strokeRect(W / 2 - 42 * S, pad + 26 * S, 84 * S, 18 * S);
+
+    const markCols = ['#4285f4', '#ea4335', '#fbbc04', '#34a853'];
+    ctx.save();
+    ctx.translate(pad + 36 * S, pad + 82 * S);
+    ctx.transform(1, 0, -0.32, 1, 0, 0);
+    markCols.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(i * 14 * S, 0, 10 * S, 36 * S);
+    });
+    ctx.restore();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `800 ${26 * S}px "DM Sans", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText('KITE · SRM RAMAPURAM', pad + 106 * S, pad + 100 * S);
+    ctx.fillStyle = pal.a;
+    ctx.font = `500 ${12 * S}px "DM Mono", monospace`;
+    ctx.fillText(`SYNÉCHEIA XP // ${batch}`, pad + 106 * S, pad + 120 * S);
+
+    const banY = pad + 178 * S;
+    const banGrad = ctx.createLinearGradient(pad + 28 * S, banY, W - pad - 28 * S, banY);
+    banGrad.addColorStop(0, pal.b);
+    banGrad.addColorStop(1, pal.a);
+    ctx.fillStyle = banGrad;
+    ctx.fillRect(pad + 28 * S, banY, cw - 56 * S, 128 * S);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = `700 ${14 * S}px "DM Mono", monospace`;
+    ctx.fillText(`${role.toUpperCase()} PASS`, pad + 52 * S, banY + 42 * S);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 ${34 * S}px "DM Sans", sans-serif`;
+    ctx.fillText(team.toUpperCase(), pad + 52 * S, banY + 86 * S);
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = `500 ${12 * S}px "DM Mono", monospace`;
+    ctx.fillText(pal.tag, pad + 52 * S, banY + 110 * S);
+
+    const initials = name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'KT';
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(W / 2, pad + 425 * S, 68 * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.a;
+    ctx.lineWidth = 4 * S;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `800 ${48 * S}px "DM Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(initials, W / 2, pad + 442 * S);
+
+    ctx.fillStyle = '#ffffff';
+    const fontSize = name.length > 18 ? 30 : 38;
+    ctx.font = `800 ${fontSize * S}px "DM Sans", sans-serif`;
+    ctx.fillText(name, W / 2, pad + 552 * S);
+    ctx.fillStyle = pal.a;
+    ctx.font = `600 ${14 * S}px "DM Mono", monospace`;
+    ctx.fillText(`VERIFIED ${role.toUpperCase()} · ${team.toUpperCase()} WING`, W / 2, pad + 584 * S);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5 * S;
+    ctx.beginPath();
+    ctx.moveTo(pad + 36 * S, pad + 640 * S);
+    ctx.lineTo(W - pad - 36 * S, pad + 640 * S);
+    ctx.stroke();
+
+    const barY = pad + 686 * S;
+    const barW = cw - 88 * S;
+    const barX = pad + 44 * S;
+    const totalBars = 48;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(barX - 10 * S, barY - 12 * S, barW + 20 * S, 108 * S);
+    ctx.fillStyle = '#090909';
+    for (let i = 0; i < totalBars; i += 1) {
+      const chCode = serial.charCodeAt(i % serial.length) + i * 17;
+      const thick = (chCode % 3 === 0 ? 5 : chCode % 2 === 0 ? 3 : 2) * S;
+      const bx = barX + (i / totalBars) * barW;
+      ctx.fillRect(bx, barY, thick, 68 * S);
+    }
+    ctx.fillStyle = '#111';
+    ctx.font = `700 ${14 * S}px "DM Mono", monospace`;
+    ctx.fillText(serial, W / 2, barY + 88 * S);
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.font = `500 ${11 * S}px "DM Mono", monospace`;
+    ctx.fillText('"WHAT CONTINUES, BECOMES GREATER."', W / 2, pad + 826 * S);
+    ctx.fillText(`ISSUED ${new Date().toISOString().slice(0, 10)} · CHENNAI`, W / 2, pad + 848 * S);
+
+    return serial;
+  }
+
+  renderPass(passCanvas, 1);
+  [passName, passTeam, passRole, passBatch].forEach((el) => {
+    el?.addEventListener('input', () => renderPass(passCanvas, 1));
+    el?.addEventListener('change', () => renderPass(passCanvas, 1));
+  });
+
+  document.querySelector('#pass-download')?.addEventListener('click', () => {
+    const hi = document.createElement('canvas');
+    hi.width = 1080;
+    hi.height = 1920;
+    const serial = renderPass(hi, 2);
+    const link = document.createElement('a');
+    link.download = `kite-builder-pass-${serial.toLowerCase()}.png`;
+    link.href = hi.toDataURL('image/png');
+    link.click();
+    soundEngine.xpOpen();
+    showEggToast(`Exported 1080×1920 Builder Pass (${serial})!`, 'id-pass');
+  });
+
+  document.querySelector('#pass-copy-serial')?.addEventListener('click', () => {
+    const serial = passSerialTxt?.textContent || '';
+    navigator.clipboard?.writeText(serial).catch(() => {});
+    soundEngine.xpClick();
+    showEggToast(`Copied serial: ${serial}`);
+  });
+})();
+
+/* --- Live Firebase / Local Backend Wiring: the kitebook, Guest Brick Wall & Leaderboard --- */
+(() => {
+  // 1. Create Guest Brick Bay on the 3D Brick Alleyway Wall
+  let guestBay = null;
+  if (alleyWall) {
+    guestBay = document.createElement('div');
+    guestBay.className = 'guest-brick-bay';
+    guestBay.id = 'guest-brick-bay';
+    guestBay.setAttribute('aria-label', 'Guest Brick section — click to spray paint a tag');
+    const label = document.createElement('div');
+    label.className = 'guest-brick-label mono';
+    label.innerHTML = '<span>GUEST BRICK · SIGN THE WALL</span><span>CLICK TO SPRAY</span>';
+    guestBay.appendChild(label);
+    alleyWall.appendChild(guestBay);
+  }
+
+  const sprayOpenBtn = document.querySelector('#spray-open-btn');
+  const sprayModal = document.querySelector('#spray-modal');
+  const sprayClose = document.querySelector('#spray-close');
+  const sprayForm = document.querySelector('#spray-form');
+  const sprayText = document.querySelector('#spray-text');
+  const sprayModeBadge = document.querySelector('#spray-mode-badge');
+  let sprayColor = '#fde047';
+  let pendingCoords = { xPct: 50, yPct: 52 };
+
+  const openSpray = (xPct = null, yPct = null) => {
+    if (!sprayModal) return;
+    pendingCoords = {
+      xPct: xPct !== null ? xPct : 18 + Math.random() * 64,
+      yPct: yPct !== null ? yPct : 22 + Math.random() * 62
+    };
+    sprayModal.hidden = false;
+    setTimeout(() => sprayText?.focus({ preventScroll: true }), 40);
+  };
+
+  sprayOpenBtn?.addEventListener('click', () => {
+    soundEngine.xpClick();
+    openSpray();
+  });
+  sprayClose?.addEventListener('click', () => {
+    if (sprayModal) sprayModal.hidden = true;
+  });
+  guestBay?.addEventListener('click', (e) => {
+    const r = guestBay.getBoundingClientRect();
+    const xPct = Math.max(8, Math.min(92, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
+    const yPct = Math.max(18, Math.min(90, ((e.clientY - r.top) / Math.max(1, r.height)) * 100));
+    soundEngine.xpClick();
+    openSpray(xPct, yPct);
+  });
+
+  document.querySelectorAll('#spray-colors .sp-col').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundEngine.xpClick();
+      sprayColor = btn.dataset.color || '#fde047';
+      document.querySelectorAll('#spray-colors .sp-col').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  sprayForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const txt = sprayText?.value.trim() || '';
+    if (!txt || !window.kiteBackend) return;
+    try {
+      await window.kiteBackend.addTag(txt, sprayColor, pendingCoords.xPct, pendingCoords.yPct);
+      sprayText.value = '';
+      if (sprayModal) sprayModal.hidden = true;
+      soundEngine.wrenchClang();
+      showEggToast(`Tagged "${txt}" on the Guest Brick!`);
+    } catch (err) {
+      showEggToast(`Tag failed: ${err?.message || 'try again'}`);
+    }
+  });
+
+  function renderGuestTags(tags) {
+    if (!guestBay) return;
+    guestBay.querySelectorAll('.guest-spray-tag').forEach((el) => el.remove());
+    tags.slice(0, 40).forEach((t, i) => {
+      const span = document.createElement('span');
+      span.className = 'guest-spray-tag';
+      span.textContent = String(t.text || '').slice(0, 16);
+      span.style.color = /^#[0-9a-fA-F]{6}$/.test(t.color) ? t.color : '#fde047';
+      span.style.left = `${Math.max(8, Math.min(92, Number(t.xPct) || 50))}%`;
+      span.style.top = `${Math.max(18, Math.min(90, Number(t.yPct) || 50))}%`;
+      span.style.transform = `translate(-50%, -50%) rotate(${((i * 17) % 15) - 7}deg)`;
+      guestBay.appendChild(span);
+    });
+  }
+
+  // 2. Campus Leaderboard Renderer & Submit Form
+  const lbTbody = document.querySelector('#lb-tbody');
+  const lbForm = document.querySelector('#lb-form');
+  const lbHandle = document.querySelector('#lb-handle');
+  const lbSyncBadge = document.querySelector('#lb-sync-badge');
+
+  function renderLeaderboard(rows) {
+    if (!lbTbody) return;
+    const myUid = window.kiteBackend?.getUid?.() || '';
+    lbTbody.innerHTML = '';
+    rows.forEach((row, idx) => {
+      const tr = document.createElement('tr');
+      if (row.uid && row.uid === myUid) tr.className = 'is-me';
+      const rankTd = document.createElement('td');
+      rankTd.textContent = String(idx + 1);
+      const handleTd = document.createElement('td');
+      handleTd.textContent = String(row.handle || 'Anonymous').slice(0, 18);
+      const secTd = document.createElement('td');
+      secTd.textContent = `${Number(row.secretsCount) || 0} / 23`;
+      const scoreTd = document.createElement('td');
+      scoreTd.textContent = String(Number(row.bestScore) || 0);
+      tr.append(rankTd, handleTd, secTd, scoreTd);
+      lbTbody.appendChild(tr);
+    });
+  }
+
+  lbForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const handle = lbHandle?.value.trim() || '';
+    if (!handle || !window.kiteBackend) return;
+    try {
+      const secrets = foundSecrets.size;
+      const score = secrets * 30;
+      await window.kiteBackend.submitScore(handle, secrets, score);
+      soundEngine.xpOpen();
+      showEggToast(`Score submitted for ${handle} (${secrets}/23 secrets)!`);
+    } catch (err) {
+      showEggToast(`Submit failed: ${err?.message || 'try again'}`);
+    }
+  });
+
+  // 3. Connect Subscriptions (Local immediately -> seamlessly upgrades to Live Firebase)
+  let unsubs = [];
+  function bindBackend() {
+    if (!window.kiteBackend) return;
+    unsubs.forEach((fn) => { if (typeof fn === 'function') fn(); });
+    unsubs = [];
+
+    const isLive = window.kiteBackend.mode === 'firebase';
+    if (sprayModeBadge) {
+      sprayModeBadge.textContent = isLive ? 'LIVE · FIREBASE FIRESTORE' : 'LOCAL DEMO MODE';
+    }
+    if (lbSyncBadge) {
+      lbSyncBadge.textContent = isLive ? 'LIVE · FIREBASE' : 'LOCAL DEMO';
+      lbSyncBadge.classList.toggle('is-live', isLive);
+    }
+
+    unsubs.push(
+      window.kiteBackend.subscribePosts((posts) => {
+        kitebookPosts = posts;
+        if (ieInput && ieInput.value.includes('kitebook')) {
+          const activeEl = document.activeElement;
+          const isTypingInWall = activeEl && (activeEl.id === 'ie-wall-input' || activeEl.id === 'ie-wall-author');
+          if (!isTypingInWall) navigateIe('kitebook');
+        }
+      })
+    );
+    unsubs.push(window.kiteBackend.subscribeTags(renderGuestTags));
+    unsubs.push(window.kiteBackend.subscribeLeaderboard(renderLeaderboard));
+  }
+
+  if (window.kiteBackend) bindBackend();
+  window.addEventListener('kite-backend-ready', bindBackend);
+  window.addEventListener('load', () => {
+    if (window.kiteBackend && !unsubs.length) bindBackend();
+  });
+})();
+
+/* ==========================================================================
+   MARVEL FEATURES PACK
+   1. Thor Mjölnir Widget ("Are You Worthy?")
+   2. Iron Man Arc Reactor & Stark Mark-HUD
+   3. TVA Sacred Timeline CRT Window
+   4. Spider-Man Web-Shoot Interactive Toy
+   5. Infinity Gauntlet 6-Stone Multiverse Switcher
+   ========================================================================== */
+(() => {
+  const WORTHY_THRESHOLD = 3;
+  let fxCtx = null;
+  function getFxCtx() {
+    if (!soundEngine || !soundEngine.isEnabled()) return null;
+    try {
+      if (!fxCtx) fxCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (fxCtx.state === 'suspended') fxCtx.resume().catch(() => {});
+      return fxCtx;
+    } catch (_) {
+      return null;
+    }
+  }
+  function playRepulsorChirp() {
+    const ac = getFxCtx();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1400, t);
+    osc.frequency.exponentialRampToValueAtTime(420, t + 0.085);
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    osc.connect(g).connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+  function playThunderBoom() {
+    const ac = getFxCtx();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const bufSize = Math.floor(ac.sampleRate * 0.9);
+    const buf = ac.createBuffer(1, bufSize, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+    }
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const filter = ac.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(240, t);
+    filter.frequency.exponentialRampToValueAtTime(55, t + 0.85);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.38, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    src.connect(filter).connect(g).connect(ac.destination);
+    src.start(t);
+  }
+  function playThwip() {
+    const ac = getFxCtx();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(260, t);
+    osc.frequency.exponentialRampToValueAtTime(1180, t + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(340, t + 0.13);
+    g.gain.setValueAtTime(0.09, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.connect(g).connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  }
+  function playStoneChime(freq) {
+    soundEngine?.playMotif?.([[freq, 0, 0.28, 'sine'], [freq * 1.5, 0.06, 0.34, 'triangle']]);
+  }
+
+  /* --- 1. Thor Mjölnir Widget --- */
+  const mjolnir = document.querySelector('#mjolnir-widget');
+  const mjolnirBadge = document.querySelector('#mjolnir-badge');
+  const thorFlash = document.querySelector('#thor-lightning-flash');
+  const sparksCanvas = document.querySelector('#thor-sparks-canvas');
+  let mjWorthyUnlocked = false;
+  let sparks = [];
+  let sparksRaf = null;
+
+  function resizeSparks() {
+    if (!sparksCanvas) return;
+    sparksCanvas.width = window.innerWidth;
+    sparksCanvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resizeSparks);
+  resizeSparks();
+
+  function spawnSparks(x, y, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.5 + Math.random() * 4.5;
+      sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 1,
+        life: 1,
+        size: 1.5 + Math.random() * 2.5
+      });
+    }
+    if (!sparksRaf && sparksCanvas) {
+      const step = () => {
+        const ctx = sparksCanvas.getContext('2d');
+        ctx.clearRect(0, 0, sparksCanvas.width, sparksCanvas.height);
+        sparks = sparks.filter((s) => s.life > 0.04);
+        for (const s of sparks) {
+          s.x += s.vx;
+          s.y += s.vy;
+          s.vy += 0.14;
+          s.life *= 0.91;
+          ctx.fillStyle = `rgba(125, 211, 252, ${s.life.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.size * s.life, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (sparks.length) sparksRaf = requestAnimationFrame(step);
+        else sparksRaf = null;
+      };
+      sparksRaf = requestAnimationFrame(step);
+    }
+  }
+
+  function triggerLightning() {
+    if (thorFlash) {
+      thorFlash.classList.remove('is-flashing');
+      void thorFlash.offsetWidth;
+      thorFlash.classList.add('is-flashing');
+    }
+    playThunderBoom();
+  }
+
+  if (mjolnir) {
+    let dragging = false;
+    let startX = 0, startY = 0, baseX = 0, baseY = 0;
+    let hasMoved = false;
+
+    const checkWorthy = () => foundSecrets.size >= WORTHY_THRESHOLD;
+
+    mjolnir.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      hasMoved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      mjolnir.setPointerCapture?.(e.pointerId);
+      const worthy = checkWorthy();
+
+      if (!worthy) {
+        mjolnir.classList.remove('is-shaking');
+        void mjolnir.offsetWidth;
+        mjolnir.classList.add('is-shaking');
+        soundEngine?.wrenchClang?.();
+        spawnSparks(e.clientX, e.clientY, 8);
+        if (mjolnirBadge) {
+          mjolnirBadge.textContent = `${foundSecrets.size}/${WORTHY_THRESHOLD} SECRETS`;
+        }
+        showEggToast(`Not worthy yet (${foundSecrets.size}/${WORTHY_THRESHOLD} secrets found). Keep exploring!`);
+        dragging = false;
+      } else {
+        if (!mjWorthyUnlocked) {
+          mjWorthyUnlocked = true;
+          mjolnir.classList.add('is-worthy');
+          if (mjolnirBadge) mjolnirBadge.textContent = 'WORTHY ⚡';
+          triggerLightning();
+          showEggToast('By Odin’s beard — you are worthy to lift Mjölnir!', 'thor-mjolnir');
+        }
+      }
+    });
+
+    mjolnir.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      hasMoved = true;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      mjolnir.style.transform = `translate(${baseX + dx}px, ${baseY + dy}px) rotate(${Math.max(-18, Math.min(18, dx * 0.08))}deg)`;
+      if (Math.random() < 0.35) spawnSparks(e.clientX, e.clientY, 2);
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (hasMoved) {
+        baseX += e.clientX - startX;
+        baseY += e.clientY - startY;
+        mjolnir.style.transform = `translate(${baseX}px, ${baseY}px)`;
+        triggerLightning();
+        spawnSparks(e.clientX, e.clientY, 18);
+      }
+    };
+    mjolnir.addEventListener('pointerup', endDrag);
+    mjolnir.addEventListener('pointercancel', endDrag);
+
+    document.addEventListener('pointermove', (e) => {
+      if (mjWorthyUnlocked && Math.random() < 0.14) {
+        spawnSparks(e.clientX, e.clientY, 1);
+      }
+    }, { passive: true });
+  }
+
+  /* --- 2. Iron Man Arc Reactor & Stark Mark-HUD --- */
+  const arcBtn = document.querySelector('#arc-reactor-btn');
+  const starkHud = document.querySelector('#stark-hud');
+  const starkReticle = document.querySelector('#stark-reticle');
+  const starkHoverTag = document.querySelector('#stark-hover-tag');
+  const starkRpm = document.querySelector('#stark-rpm');
+  const starkScroll = document.querySelector('#stark-scroll');
+  const starkFps = document.querySelector('#stark-fps');
+  const starkSecrets = document.querySelector('#stark-secrets');
+  let starkActive = false;
+  let fpsFrames = 0;
+  let fpsLast = performance.now();
+
+  function updateStarkTelemetry() {
+    if (!starkActive) return;
+    const maxS = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const pct = Math.round((window.scrollY / maxS) * 100);
+    if (starkScroll) starkScroll.textContent = `${pct}%`;
+    if (starkSecrets) starkSecrets.textContent = String(foundSecrets.size);
+    if (starkRpm) {
+      starkRpm.textContent = window.__timeStoneReverse ? '-33.3' : (turntablePaused ? '0.0' : '33.3');
+    }
+    fpsFrames++;
+    const now = performance.now();
+    if (now - fpsLast >= 500) {
+      if (starkFps) starkFps.textContent = String(Math.round((fpsFrames * 1000) / (now - fpsLast)));
+      fpsFrames = 0;
+      fpsLast = now;
+    }
+    requestAnimationFrame(updateStarkTelemetry);
+  }
+
+  function setStarkHud(next) {
+    starkActive = next;
+    document.body.classList.toggle('stark-hud-active', next);
+    if (arcBtn) arcBtn.setAttribute('aria-pressed', String(next));
+    if (starkHud) starkHud.hidden = !next;
+    if (next) {
+      playRepulsorChirp();
+      showEggToast('Stark Mark-VII HUD online. Welcome back, Builder.', 'stark-hud');
+      fpsLast = performance.now();
+      fpsFrames = 0;
+      requestAnimationFrame(updateStarkTelemetry);
+    } else {
+      playRepulsorChirp();
+    }
+  }
+
+  arcBtn?.addEventListener('click', () => setStarkHud(!starkActive));
+  document.addEventListener('pointermove', (e) => {
+    if (!starkActive || !starkReticle) return;
+    starkReticle.style.left = `${e.clientX}px`;
+    starkReticle.style.top = `${e.clientY}px`;
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    if (starkHoverTag && target) {
+      const label = target.getAttribute?.('aria-label')
+        || target.getAttribute?.('title')
+        || target.id
+        || target.tagName;
+      starkHoverTag.textContent = String(label).slice(0, 22).toUpperCase();
+    }
+  }, { passive: true });
+  document.addEventListener('click', () => {
+    if (starkActive) playRepulsorChirp();
+  }, { passive: true });
+
+  /* --- 3. TVA Sacred Timeline CRT Window --- */
+  const tvaOpenBtn = document.querySelector('#tva-open-btn');
+  const tvaWin = document.querySelector('#tva-timeline-win');
+  const tvaCloseBtn = document.querySelector('#tva-close-btn');
+  const tvaPruneBtn = document.querySelector('#tva-prune-btn');
+  const tvaWarpBtn = document.querySelector('#tva-warp-btn');
+  const tvaRestoreBtn = document.querySelector('#tva-restore-btn');
+  const tvaStatusText = document.querySelector('#tva-status-text');
+  const tvaNodeTitle = document.querySelector('#tva-node-title');
+  const tvaNodeDesc = document.querySelector('#tva-node-desc');
+  const tvaNodes = [...document.querySelectorAll('.tva-node')];
+
+  const tvaMeta = {
+    genesis: { title: '2024 · GENESIS', desc: 'First chapter carved on the alleyway brick wall. Variance energy minimal.', target: '#events' },
+    archive: { title: 'VINYL OST · SIDE A', desc: 'Interactive turntable archive spinning Synécheia OST at 33⅓ RPM.', target: '#home' },
+    council: { title: 'COUNCIL 2026–27', desc: 'Core team snapshot preserved inside the Windows XP archive workstation.', target: '#desktop' },
+    diary: { title: 'FIELD DIARY', desc: 'Analog spiral notebook with persistent stickers, ink notes, and ship logs.', target: '#diary' },
+    hackathon: { title: 'NEXUS: HACKATHON', desc: '⚠ Red-line branch detected! Upcoming flagship build sprint approaching.', target: '#contact' }
+  };
+  let selectedTvaId = 'genesis';
+  const prunedTvaIds = new Set();
+
+  function refreshTvaStatus() {
+    if (!tvaStatusText) return;
+    tvaStatusText.textContent = prunedTvaIds.size
+      ? `${prunedTvaIds.size} BRANCH${prunedTvaIds.size > 1 ? 'ES' : ''} PRUNED`
+      : 'NOMINAL · 0 VARIANCES';
+    if (tvaRestoreBtn) tvaRestoreBtn.hidden = !prunedTvaIds.has(selectedTvaId);
+  }
+
+  function selectTvaNode(id) {
+    selectedTvaId = id;
+    const info = tvaMeta[id] || tvaMeta.genesis;
+    tvaNodes.forEach((n) => n.classList.toggle('is-selected', n.dataset.node === id));
+    if (tvaNodeTitle) tvaNodeTitle.textContent = info.title;
+    if (tvaNodeDesc) tvaNodeDesc.textContent = prunedTvaIds.has(id)
+      ? 'This branch was pruned by the TVA. Click Restore to re-anchor it.'
+      : info.desc;
+    refreshTvaStatus();
+  }
+
+  function toggleTva(force) {
+    if (!tvaWin) return;
+    const open = typeof force === 'boolean' ? force : tvaWin.hidden;
+    tvaWin.hidden = !open;
+    if (tvaOpenBtn) tvaOpenBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      soundEngine?.xpOpen?.();
+      showEggToast('TVA TemPad opened — monitor the Sacred Timeline.', 'tva-timeline');
+    } else {
+      soundEngine?.xpClose?.();
+    }
+  }
+
+  tvaOpenBtn?.addEventListener('click', () => toggleTva());
+  tvaCloseBtn?.addEventListener('click', () => toggleTva(false));
+  tvaNodes.forEach((node) => {
+    node.addEventListener('click', () => selectTvaNode(node.dataset.node));
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectTvaNode(node.dataset.node);
+      }
+    });
+  });
+  tvaPruneBtn?.addEventListener('click', () => {
+    prunedTvaIds.add(selectedTvaId);
+    const nodeEl = document.querySelector(`.tva-node[data-node="${selectedTvaId}"]`);
+    const branchEl = document.querySelector(`.tva-branch[data-branch="${selectedTvaId}"]`);
+    nodeEl?.classList.add('is-pruned');
+    branchEl?.classList.add('is-pruned');
+    tvaWin?.classList.remove('is-pruning');
+    void tvaWin?.offsetWidth;
+    tvaWin?.classList.add('is-pruning');
+    playRepulsorChirp();
+    selectTvaNode(selectedTvaId);
+    showEggToast(`Branch "${tvaMeta[selectedTvaId]?.title}" pruned — For All Time. Always.`);
+  });
+  tvaRestoreBtn?.addEventListener('click', () => {
+    prunedTvaIds.delete(selectedTvaId);
+    document.querySelector(`.tva-node[data-node="${selectedTvaId}"]`)?.classList.remove('is-pruned');
+    document.querySelector(`.tva-branch[data-branch="${selectedTvaId}"]`)?.classList.remove('is-pruned');
+    selectTvaNode(selectedTvaId);
+    soundEngine?.xpOpen?.();
+  });
+  tvaWarpBtn?.addEventListener('click', () => {
+    const info = tvaMeta[selectedTvaId];
+    if (info?.target) {
+      toggleTva(false);
+      document.querySelector(info.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
+  /* --- 4. Spider-Man Web-Shoot Interactive Toy --- */
+  const webBtn = document.querySelector('#spidey-web-btn');
+  const webSvg = document.querySelector('#spidey-web-svg');
+  const webPill = document.querySelector('#spidey-mode-pill');
+  const webExitBtn = document.querySelector('#spidey-exit-btn');
+  let webMode = false;
+  let webTarget = null;
+  let webStart = { x: 0, y: 0 };
+  let webOrigTransform = '';
+  let webAnchor = { x: 0, y: 0 };
+
+  function setWebMode(next) {
+    webMode = next;
+    document.body.classList.toggle('web-mode-active', next);
+    if (webBtn) webBtn.setAttribute('aria-pressed', String(next));
+    if (webPill) webPill.hidden = !next;
+    if (next) {
+      playThwip();
+      showEggToast('Thwip! Web Mode active — click & drag any card, icon, or record!', 'spidey-web');
+    } else if (webSvg) {
+      webSvg.innerHTML = '';
+    }
+  }
+
+  webBtn?.addEventListener('click', () => setWebMode(!webMode));
+  webExitBtn?.addEventListener('click', () => setWebMode(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && webMode) setWebMode(false);
+  });
+
+  function drawSilk(ax, ay, tx, ty) {
+    if (!webSvg) return;
+    const mx = (ax + tx) / 2;
+    const my = (ay + ty) / 2 + 18;
+    webSvg.innerHTML = `
+      <path d="M${ax},${ay} Q${mx},${my} ${tx},${ty}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M${ax},${ay} Q${mx},${my} ${tx},${ty}" fill="none" stroke="rgba(186,230,253,0.55)" stroke-width="5.5" stroke-linecap="round"/>
+      <circle cx="${tx}" cy="${ty}" r="6" fill="none" stroke="#fff" stroke-width="1.8"/>
+    `;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!webMode) return;
+    if (e.target.closest('#spidey-mode-pill, #spidey-web-btn')) return;
+    const candidate = e.target.closest('.xp-d-icon, .xp-choreo-win, .diary-sheet, .lp-sleeve, .vinyl-wrap, .bios-row, .alley-poster, .mjolnir-widget, .record-crate');
+    if (!candidate) return;
+    e.preventDefault();
+    webTarget = candidate;
+    webStart = { x: e.clientX, y: e.clientY };
+    webOrigTransform = candidate.style.transform || '';
+    webAnchor = { x: e.clientX < window.innerWidth / 2 ? 0 : window.innerWidth, y: 0 };
+    playThwip();
+    drawSilk(webAnchor.x, webAnchor.y, e.clientX, e.clientY);
+  }, true);
+
+  document.addEventListener('pointermove', (e) => {
+    if (!webTarget) return;
+    const dx = Math.max(-140, Math.min(140, (e.clientX - webStart.x) * 0.65));
+    const dy = Math.max(-120, Math.min(120, (e.clientY - webStart.y) * 0.65));
+    webTarget.style.transition = 'none';
+    webTarget.style.transform = `${webOrigTransform} translate(${dx}px, ${dy}px) rotate(${dx * 0.04}deg)`;
+    drawSilk(webAnchor.x, webAnchor.y, e.clientX, e.clientY);
+  });
+
+  function releaseWeb() {
+    if (!webTarget) return;
+    const el = webTarget;
+    webTarget = null;
+    el.style.transition = 'transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1)';
+    el.style.transform = webOrigTransform;
+    setTimeout(() => { el.style.transition = ''; }, 580);
+    if (webSvg) webSvg.innerHTML = '';
+  }
+  document.addEventListener('pointerup', releaseWeb);
+  document.addEventListener('pointercancel', releaseWeb);
+
+  /* --- 5. Infinity Gauntlet 6-Stone Multiverse Switcher --- */
+  const stoneButtons = [...document.querySelectorAll('.inf-stone[data-stone]')];
+  const gauntletGlow = document.querySelector('#gauntlet-glow-overlay');
+  const starsCanvas = document.querySelector('#space-stars-canvas');
+  const activeStones = new Set();
+  const stoneMeta = {
+    space: { freq: 293.66, msg: 'Space Stone: Warp-scroll starfield engaged.' },
+    reality: { freq: 329.63, msg: 'Reality Stone: Crimson noir shift active.' },
+    time: { freq: 392.0, msg: 'Time Stone: Rewinding the turntable!' },
+    power: { freq: 220.0, msg: 'Power Stone: Bass pulse & purple strobe!' },
+    mind: { freq: 493.88, msg: 'Mind Stone: Easter eggs illuminated in gold.' },
+    soul: { freq: 349.23, msg: 'Soul Stone: Warm sepia filter over memories.' }
+  };
+
+  let starsRaf = null;
+  let stars = [];
+  function resizeStars() {
+    if (!starsCanvas) return;
+    starsCanvas.width = window.innerWidth;
+    starsCanvas.height = window.innerHeight;
+    stars = Array.from({ length: 110 }, () => ({
+      x: Math.random() * starsCanvas.width,
+      y: Math.random() * starsCanvas.height,
+      z: 0.4 + Math.random() * 1.8
+    }));
+  }
+  window.addEventListener('resize', resizeStars);
+  resizeStars();
+
+  function tickStars() {
+    if (!activeStones.has('space') || !starsCanvas) {
+      starsRaf = null;
+      return;
+    }
+    const ctx = starsCanvas.getContext('2d');
+    ctx.clearRect(0, 0, starsCanvas.width, starsCanvas.height);
+    for (const st of stars) {
+      st.y += st.z * 2.2;
+      if (st.y > starsCanvas.height) {
+        st.y = -4;
+        st.x = Math.random() * starsCanvas.width;
+      }
+      ctx.fillStyle = `rgba(147, 197, 253, ${(0.3 + st.z * 0.35).toFixed(2)})`;
+      ctx.fillRect(st.x, st.y, st.z * 1.4, st.z * 5.2);
+    }
+    starsRaf = requestAnimationFrame(tickStars);
+  }
+
+  stoneButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const stone = btn.dataset.stone;
+      const nowOn = !activeStones.has(stone);
+      if (nowOn) activeStones.add(stone);
+      else activeStones.delete(stone);
+
+      btn.setAttribute('aria-pressed', String(nowOn));
+      document.body.classList.toggle(`stone-${stone}-on`, nowOn);
+
+      if (stone === 'time') {
+        window.__timeStoneReverse = nowOn;
+      }
+      if (stone === 'space' && nowOn && !starsRaf) {
+        starsRaf = requestAnimationFrame(tickStars);
+      }
+
+      const info = stoneMeta[stone];
+      if (nowOn && info) {
+        playStoneChime(info.freq);
+        showEggToast(info.msg);
+      }
+
+      if (activeStones.size === 6) {
+        if (gauntletGlow) {
+          gauntletGlow.classList.remove('is-active');
+          void gauntletGlow.offsetWidth;
+          gauntletGlow.classList.add('is-active');
+        }
+        triggerLightning();
+        showEggToast('All 6 Infinity Stones aligned — Multiverse unlocked!', 'infinity-gauntlet');
+      }
+    });
+  });
+})();
+
+/* ============================================================================
+   5 Retro XP Club Features Module
+   ============================================================================ */
+(() => {
+  const liveRegion = document.querySelector('#drag-live-region');
+  let liveTimer = null;
+  function announce(msg) {
+    if (!liveRegion) return;
+    liveRegion.textContent = msg;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => { liveRegion.textContent = ''; }, 1200);
+  }
+
+  /* --- 1. Real-Time "Late-Night Commit" Ambience Mode --- */
+  const lnBtn = document.querySelector('#late-night-toggle');
+  const lnStartBtn = document.querySelector('#sm-late-night');
+  const lnLabel = document.querySelector('#late-night-label');
+  const rainCanvas = document.querySelector('#xp-rain-canvas');
+  const rainCtx = rainCanvas ? rainCanvas.getContext('2d') : null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const LN_KEY = 'kite-late-night';
+  let lateNightOn = false;
+  let rainRaf = null;
+  let rainDrops = [];
+
+  function initRainDrops(w, h) {
+    rainDrops = Array.from({ length: 85 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      len: 10 + Math.random() * 18,
+      speed: 4.5 + Math.random() * 5.2,
+      alpha: 0.16 + Math.random() * 0.32
+    }));
+  }
+
+  function resizeRain() {
+    if (!rainCanvas || !rainCtx) return;
+    const rect = rainCanvas.parentElement?.getBoundingClientRect();
+    if (!rect || rect.width < 10) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    rainCanvas.width = Math.floor(rect.width * dpr);
+    rainCanvas.height = Math.floor(rect.height * dpr);
+    rainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initRainDrops(rect.width, rect.height);
+  }
+
+  function drawRainFrame() {
+    if (!lateNightOn || !rainCanvas || !rainCtx) {
+      rainRaf = null;
+      return;
+    }
+    const w = rainCanvas.clientWidth || 800;
+    const h = rainCanvas.clientHeight || 500;
+    rainCtx.clearRect(0, 0, w, h);
+    rainCtx.lineCap = 'round';
+    for (const d of rainDrops) {
+      rainCtx.strokeStyle = `rgba(167, 243, 208, ${d.alpha})`;
+      rainCtx.lineWidth = 1.1;
+      rainCtx.beginPath();
+      rainCtx.moveTo(d.x, d.y);
+      rainCtx.lineTo(d.x - d.len * 0.22, d.y + d.len);
+      rainCtx.stroke();
+      d.x -= d.speed * 0.22;
+      d.y += d.speed;
+      if (d.y > h + 20) {
+        d.y = -20;
+        d.x = Math.random() * (w + 60);
+      }
+    }
+    rainRaf = requestAnimationFrame(drawRainFrame);
+  }
+
+  function setLateNight(force, persist = true) {
+    lateNightOn = typeof force === 'boolean' ? force : !lateNightOn;
+    document.documentElement.classList.toggle('late-night-mode', lateNightOn);
+    lnBtn?.setAttribute('aria-pressed', String(lateNightOn));
+    if (lnLabel) lnLabel.textContent = lateNightOn ? '2AM ON' : '2AM';
+    if (lnStartBtn) lnStartBtn.textContent = lateNightOn ? 'Late-Night Mode: ON 🌙' : 'Late-Night Mode 🌙';
+    if (persist) {
+      try { localStorage.setItem(LN_KEY, lateNightOn ? 'on' : 'off'); } catch (_) {}
+    }
+    soundEngine.setRainAmbience(lateNightOn);
+    if (lateNightOn) {
+      resizeRain();
+      if (!reducedMotion && !rainRaf) drawRainFrame();
+      showEggToast('Late-Night Commit mode ON — rain & CRT glow active.');
+    } else if (rainRaf) {
+      cancelAnimationFrame(rainRaf);
+      rainRaf = null;
+      if (rainCtx && rainCanvas) rainCtx.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
+    }
+    return lateNightOn;
+  }
+
+  lnBtn?.addEventListener('click', () => {
+    setLateNight(!lateNightOn, true);
+    soundEngine.xpClick();
+  });
+  lnStartBtn?.addEventListener('click', () => {
+    toggleXpStartMenu(false);
+    setLateNight(!lateNightOn, true);
+    soundEngine.xpClick();
+  });
+  window.addEventListener('resize', () => { if (lateNightOn) resizeRain(); });
+
+  // Sync rain ambience if master sound is toggled after late-night mode is enabled
+  document.querySelector('#sound-toggle')?.addEventListener('click', () => {
+    setTimeout(() => {
+      if (lateNightOn) soundEngine.setRainAmbience(true);
+    }, 60);
+  });
+
+  // Auto-trigger after 10 PM unless user explicitly chose off
+  try {
+    const savedLn = localStorage.getItem(LN_KEY);
+    const hr = new Date().getHours();
+    if (savedLn === 'on' || (savedLn === null && (hr >= 22 || hr < 5))) {
+      setLateNight(true, false);
+    }
+  } catch (_) {}
+
+  /* --- 2. Clippy-Style "Ghost in the Shell" Club Mascot (Kitey) --- */
+  const kiteyEl = document.querySelector('#kitey-assistant');
+  const kiteyBubble = document.querySelector('#kitey-bubble');
+  const kiteyHandle = document.querySelector('#kitey-handle');
+  const kiteyMsg = document.querySelector('#kitey-msg');
+  const kiteyPrimary = document.querySelector('#kitey-act-primary');
+  const kiteyNext = document.querySelector('#kitey-act-next');
+  const kiteySwatBtns = [document.querySelector('#kitey-swat'), document.querySelector('#kitey-act-swat')];
+  const kiteyTrayBtn = document.querySelector('#kitey-tray-btn');
+  const smSummonKitey = document.querySelector('#sm-summon-kitey');
+  let kiteyDismissed = false;
+  let kiteyTipIdx = 0;
+
+  function buildKiteyTips() {
+    const hr = new Date().getHours();
+    const tips = [
+      {
+        text: "It looks like you're procrastinating on your 75% attendance. Want me to open Terminal.cmd?",
+        label: 'Open Terminal.cmd',
+        action: () => openXpWin('terminal')
+      },
+      {
+        text: `You've found ${foundSecrets.size} secret${foundSecrets.size === 1 ? '' : 's'} so far. Hint: try tuning the turntable FM radio to 99.9 MHz.`,
+        label: 'Go to Radio',
+        action: () => document.querySelector('#home')?.scrollIntoView({ behavior: 'smooth' })
+      },
+      {
+        text: 'Need a meme sticker for the group chat? Spawn a custom Windows XP error dialog in ErrorGen.exe.',
+        label: 'Open ErrorGen',
+        action: () => openXpWin('errorgen')
+      },
+      {
+        text: 'Psst... there is a suspicious floppy disk hiding in the bottom-right corner of this desktop. Try dragging it to Start!',
+        label: 'Show me',
+        action: () => {
+          const usb = document.querySelector('#usb-drive-icon');
+          usb?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 700, iterations: 2 });
+        }
+      },
+      {
+        text: hr >= 22 || hr < 5
+          ? '2 AM commit energy detected. Switching on the cozy rain & CRT phosphor ambience?'
+          : 'Tired of harsh daylight? Flip on Late-Night Commit (2 AM) mode for rain particles & CRT glow.',
+        label: lateNightOn ? 'Turn off 2AM' : 'Enable 2AM',
+        action: () => setLateNight(!lateNightOn, true)
+      }
+    ];
+    return tips;
+  }
+
+  function showKiteyTip(idx = kiteyTipIdx) {
+    const tips = buildKiteyTips();
+    kiteyTipIdx = ((idx % tips.length) + tips.length) % tips.length;
+    const tip = tips[kiteyTipIdx];
+    if (kiteyMsg) kiteyMsg.textContent = tip.text;
+    if (kiteyPrimary) {
+      kiteyPrimary.textContent = tip.label;
+      kiteyPrimary.onclick = () => {
+        soundEngine.xpClick();
+        tip.action();
+      };
+    }
+    if (kiteyBubble) kiteyBubble.hidden = false;
+  }
+
+  function summonKitey() {
+    if (!kiteyEl) return;
+    kiteyDismissed = false;
+    kiteyEl.classList.remove('is-swatted');
+    kiteyEl.hidden = false;
+    showKiteyTip(kiteyTipIdx);
+    soundEngine.clippyPop();
+  }
+
+  function swatKitey() {
+    if (!kiteyEl) return;
+    kiteyDismissed = true;
+    kiteyEl.classList.add('is-swatted');
+    soundEngine.xpClose();
+    setTimeout(() => {
+      if (kiteyDismissed) kiteyEl.hidden = true;
+    }, 560);
+    showEggToast('Kitey swatted! Click ✈️ in the taskbar tray to summon back.');
+  }
+
+  kiteyNext?.addEventListener('click', () => {
+    soundEngine.xpClick();
+    showKiteyTip(kiteyTipIdx + 1);
+  });
+  kiteySwatBtns.forEach((b) => b?.addEventListener('click', swatKitey));
+  kiteyTrayBtn?.addEventListener('click', summonKitey);
+  smSummonKitey?.addEventListener('click', () => {
+    toggleXpStartMenu(false);
+    summonKitey();
+  });
+
+  // Accessible dragging for Kitey (pointer capture + keyboard arrows)
+  if (kiteyHandle && kiteyEl) {
+    let kOffX = 0;
+    let kOffY = 0;
+    let moved = false;
+    function moveKitey(left, top) {
+      const parent = kiteyEl.parentElement;
+      if (!parent) return;
+      const maxL = Math.max(0, parent.clientWidth - kiteyEl.offsetWidth);
+      const maxT = Math.max(0, parent.clientHeight - kiteyEl.offsetHeight - 36);
+      kiteyEl.style.left = `${Math.max(0, Math.min(left, maxL))}px`;
+      kiteyEl.style.top = `${Math.max(0, Math.min(top, maxT))}px`;
+      kiteyEl.style.right = 'auto';
+      kiteyEl.style.bottom = 'auto';
+    }
+    kiteyHandle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const pRect = kiteyEl.parentElement.getBoundingClientRect();
+      const kRect = kiteyEl.getBoundingClientRect();
+      kOffX = e.clientX - kRect.left;
+      kOffY = e.clientY - kRect.top;
+      moved = false;
+      kiteyHandle.setPointerCapture(e.pointerId);
+      kiteyEl.dataset.pLeft = String(pRect.left);
+      kiteyEl.dataset.pTop = String(pRect.top);
+    });
+    kiteyHandle.addEventListener('pointermove', (e) => {
+      if (!kiteyHandle.hasPointerCapture(e.pointerId)) return;
+      moved = true;
+      kiteyHandle.classList.add('dragging');
+      const pLeft = Number(kiteyEl.dataset.pLeft) || 0;
+      const pTop = Number(kiteyEl.dataset.pTop) || 0;
+      moveKitey(e.clientX - pLeft - kOffX, e.clientY - pTop - kOffY);
+    });
+    kiteyHandle.addEventListener('lostpointercapture', () => {
+      kiteyHandle.classList.remove('dragging');
+      if (moved) announce('Kitey moved');
+      else if (kiteyBubble) kiteyBubble.hidden = !kiteyBubble.hidden;
+    });
+    kiteyHandle.addEventListener('keydown', (e) => {
+      const step = 18;
+      const kRect = kiteyEl.getBoundingClientRect();
+      const pRect = kiteyEl.parentElement.getBoundingClientRect();
+      let left = kRect.left - pRect.left;
+      let top = kRect.top - pRect.top;
+      if (e.key === 'ArrowLeft') left -= step;
+      else if (e.key === 'ArrowRight') left += step;
+      else if (e.key === 'ArrowUp') top -= step;
+      else if (e.key === 'ArrowDown') top += step;
+      else return;
+      e.preventDefault();
+      moveKitey(left, top);
+      announce('Kitey moved');
+    });
+  }
+
+  // Idle timer to pop up Kitey after 18s of inactivity
+  let idleTimer = null;
+  function resetIdleTimer() {
+    clearTimeout(idleTimer);
+    if (kiteyDismissed || !kiteyEl || !kiteyEl.hidden) return;
+    idleTimer = setTimeout(() => {
+      if (!kiteyDismissed && kiteyEl?.hidden) {
+        const desk = document.querySelector('#desktop');
+        if (desk) {
+          const r = desk.getBoundingClientRect();
+          if (r.top < window.innerHeight && r.bottom > 0) summonKitey();
+        }
+      }
+    }, 18000);
+  }
+  ['pointermove', 'keydown', 'scroll', 'click'].forEach((ev) => {
+    window.addEventListener(ev, resetIdleTimer, { passive: true });
+  });
+  resetIdleTimer();
+
+  /* --- 3. Printable / Shareable "XP Error Dialog" Generator --- */
+  const errForm = document.querySelector('#errgen-form');
+  const errTitleInput = document.querySelector('#errgen-title');
+  const errMsgInput = document.querySelector('#errgen-msg');
+  const errBtnInput = document.querySelector('#errgen-btn-text');
+  const errDlBtn = document.querySelector('#errgen-download');
+  const errPrevTitle = document.querySelector('#errgen-prev-title');
+  const errPrevMsg = document.querySelector('#errgen-prev-msg');
+  const errPrevBadge = document.querySelector('#errgen-prev-badge');
+  const errPrevBtn = document.querySelector('#errgen-prev-btn');
+  const errPopupsLayer = document.querySelector('#xp-error-popups');
+
+  const ICON_META = {
+    warn: { glyph: '⚠', cls: 'is-warn', fill: '#facc15', stroke: '#92400e', text: '#111827', square: true },
+    error: { glyph: '✖', cls: 'is-error', fill: '#dc2626', stroke: '#7f1d1d', text: '#ffffff', square: false },
+    info: { glyph: 'i', cls: 'is-info', fill: '#2563eb', stroke: '#1e3a8a', text: '#ffffff', square: false }
+  };
+
+  function getErrState() {
+    const iconVal = errForm?.querySelector('input[name="errgen-icon"]:checked')?.value || 'warn';
+    return {
+      title: (errTitleInput?.value || 'Windows Error').trim() || 'Windows Error',
+      msg: (errMsgInput?.value || 'An unknown error has occurred.').trim() || 'An unknown error has occurred.',
+      btnText: (errBtnInput?.value || 'OK').trim() || 'OK',
+      icon: ICON_META[iconVal] ? iconVal : 'warn'
+    };
+  }
+
+  function syncErrPreview() {
+    const s = getErrState();
+    const meta = ICON_META[s.icon];
+    if (errPrevTitle) errPrevTitle.textContent = s.title;
+    if (errPrevMsg) errPrevMsg.textContent = s.msg;
+    if (errPrevBtn) errPrevBtn.textContent = s.btnText;
+    if (errPrevBadge) {
+      errPrevBadge.textContent = s.icon === 'info' ? 'ℹ' : meta.glyph;
+      errPrevBadge.className = `xp-err-badge ${meta.cls}`;
+    }
+  }
+  errForm?.addEventListener('input', syncErrPreview);
+  errForm?.addEventListener('change', syncErrPreview);
+
+  function wrapCanvasText(ctx2d, text, maxW) {
+    const words = text.split(/\s+/);
+    const lines = [];
+    let line = '';
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx2d.measureText(test).width > maxW && line) {
+        lines.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function downloadErrorSticker(state = getErrState()) {
+    const meta = ICON_META[state.icon];
+    const scale = 2;
+    const width = 460;
+    const c = document.createElement('canvas');
+    const c2 = c.getContext('2d');
+    if (!c2) return;
+
+    c2.font = '16px Tahoma, "DM Sans", sans-serif';
+    const lines = wrapCanvasText(c2, state.msg, width - 108);
+    const bodyH = Math.max(92, lines.length * 24 + 54);
+    const height = 38 + bodyH + 48;
+
+    c.width = width * scale;
+    c.height = height * scale;
+    c2.scale(scale, scale);
+
+    // Outer XP blue border & panel
+    c2.fillStyle = '#0055ea';
+    c2.beginPath();
+    c2.roundRect(0, 0, width, height, [8, 8, 3, 3]);
+    c2.fill();
+
+    // Inner beige surface
+    c2.fillStyle = '#ece9d8';
+    c2.fillRect(3, 36, width - 6, height - 39);
+
+    // Titlebar gradient
+    const tGrad = c2.createLinearGradient(0, 0, 0, 36);
+    tGrad.addColorStop(0, '#0058ee');
+    tGrad.addColorStop(0.15, '#3593ff');
+    tGrad.addColorStop(0.6, '#127dff');
+    tGrad.addColorStop(1, '#0369fc');
+    c2.fillStyle = tGrad;
+    c2.beginPath();
+    c2.roundRect(2, 2, width - 4, 34, [6, 6, 0, 0]);
+    c2.fill();
+
+    // Title text
+    c2.fillStyle = '#ffffff';
+    c2.font = 'bold 15px Tahoma, "DM Sans", sans-serif';
+    c2.textBaseline = 'middle';
+    c2.fillText(state.title.slice(0, 42), 14, 19);
+
+    // Close button
+    c2.fillStyle = '#d4452c';
+    c2.strokeStyle = '#ffffff';
+    c2.lineWidth = 1.5;
+    c2.beginPath();
+    c2.roundRect(width - 30, 7, 22, 22, 3);
+    c2.fill();
+    c2.stroke();
+    c2.fillStyle = '#ffffff';
+    c2.font = 'bold 13px sans-serif';
+    c2.textAlign = 'center';
+    c2.fillText('✕', width - 19, 19);
+
+    // Icon badge
+    c2.fillStyle = meta.fill;
+    c2.strokeStyle = meta.stroke;
+    c2.lineWidth = 2.5;
+    if (meta.square) {
+      c2.beginPath();
+      c2.roundRect(22, 58, 46, 46, 8);
+      c2.fill();
+      c2.stroke();
+    } else {
+      c2.beginPath();
+      c2.arc(45, 81, 23, 0, Math.PI * 2);
+      c2.fill();
+      c2.stroke();
+    }
+    c2.fillStyle = meta.text;
+    c2.font = 'bold 26px sans-serif';
+    c2.fillText(meta.glyph, 45, 82);
+
+    // Message text
+    c2.textAlign = 'left';
+    c2.fillStyle = '#111827';
+    c2.font = '16px Tahoma, "DM Sans", sans-serif';
+    lines.forEach((ln, idx) => {
+      c2.fillText(ln, 84, 68 + idx * 24);
+    });
+
+    // OK Button
+    const btnW = Math.max(94, c2.measureText(state.btnText).width + 32);
+    const btnX = (width - btnW) / 2;
+    const btnY = height - 42;
+    const bGrad = c2.createLinearGradient(0, btnY, 0, btnY + 28);
+    bGrad.addColorStop(0, '#ffffff');
+    bGrad.addColorStop(1, '#d8d5c5');
+    c2.fillStyle = bGrad;
+    c2.strokeStyle = '#003c74';
+    c2.lineWidth = 1.2;
+    c2.beginPath();
+    c2.roundRect(btnX, btnY, btnW, 28, 3);
+    c2.fill();
+    c2.stroke();
+    c2.fillStyle = '#111827';
+    c2.font = '13px Tahoma, "DM Sans", sans-serif';
+    c2.textAlign = 'center';
+    c2.fillText(state.btnText, width / 2, btnY + 15);
+
+    const a = document.createElement('a');
+    a.download = 'kite-xp-error.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
+    soundEngine.xpOpen();
+    showEggToast('PNG sticker saved: kite-xp-error.png');
+  }
+
+  let popupCount = 0;
+  function spawnErrorPopup(state = getErrState()) {
+    if (!errPopupsLayer) return;
+    const meta = ICON_META[state.icon];
+    const dlg = document.createElement('div');
+    dlg.className = 'xp-err-dialog is-spawned';
+    const offset = (popupCount % 6) * 24;
+    popupCount += 1;
+    dlg.style.left = `${Math.min(180 + offset, Math.max(20, errPopupsLayer.clientWidth - 340))}px`;
+    dlg.style.top = `${Math.min(72 + offset, Math.max(20, errPopupsLayer.clientHeight - 200))}px`;
+    dlg.style.zIndex = String(50 + popupCount);
+
+    const bar = document.createElement('div');
+    bar.className = 'xp-err-titlebar';
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = state.title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'xp-err-x';
+    closeBtn.setAttribute('aria-label', 'Close popup');
+    closeBtn.textContent = '✕';
+    bar.append(titleSpan, closeBtn);
+
+    const content = document.createElement('div');
+    content.className = 'xp-err-content';
+    const badge = document.createElement('span');
+    badge.className = `xp-err-badge ${meta.cls}`;
+    badge.setAttribute('aria-hidden', 'true');
+    badge.textContent = state.icon === 'info' ? 'ℹ' : meta.glyph;
+    const p = document.createElement('p');
+    p.textContent = state.msg;
+    content.append(badge, p);
+
+    const foot = document.createElement('div');
+    foot.className = 'xp-err-foot';
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.textContent = state.btnText;
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.textContent = 'PNG';
+    foot.append(okBtn, saveBtn);
+
+    dlg.append(bar, content, foot);
+    errPopupsLayer.appendChild(dlg);
+
+    const dismiss = () => {
+      dlg.remove();
+      soundEngine.xpClose();
+    };
+    closeBtn.addEventListener('click', dismiss);
+    okBtn.addEventListener('click', dismiss);
+    saveBtn.addEventListener('click', () => downloadErrorSticker(state));
+
+    // Draggable titlebar with pointer capture
+    let dOffX = 0;
+    let dOffY = 0;
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      const r = dlg.getBoundingClientRect();
+      dOffX = e.clientX - r.left;
+      dOffY = e.clientY - r.top;
+      bar.setPointerCapture(e.pointerId);
+      popupCount += 1;
+      dlg.style.zIndex = String(50 + popupCount);
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!bar.hasPointerCapture(e.pointerId)) return;
+      bar.classList.add('dragging');
+      const pRect = errPopupsLayer.getBoundingClientRect();
+      const maxL = Math.max(0, pRect.width - dlg.offsetWidth);
+      const maxT = Math.max(0, pRect.height - dlg.offsetHeight - 34);
+      dlg.style.left = `${Math.max(0, Math.min(e.clientX - pRect.left - dOffX, maxL))}px`;
+      dlg.style.top = `${Math.max(0, Math.min(e.clientY - pRect.top - dOffY, maxT))}px`;
+    });
+    bar.addEventListener('lostpointercapture', () => bar.classList.remove('dragging'));
+
+    soundEngine.biosBeep(460, 0.08, 0.07);
+  }
+
+  errForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    spawnErrorPopup();
+  });
+  errDlBtn?.addEventListener('click', () => downloadErrorSticker());
+
+  /* --- 4. Hidden "USB Drive" Plug-In Event --- */
+  const usbIcon = document.querySelector('#usb-drive-icon');
+  const usbFolderIcon = document.querySelector('#icon-usb-folder');
+  const xpBgEl = document.querySelector('#xp-desktop-bg');
+  const startBtnEl = document.querySelector('#xp-start-btn');
+  const recycleIconEl = document.querySelector('#icon-recycle');
+  const dockZoneEl = document.querySelector('#usb-dock-zone');
+  const USB_KEY = 'kite-usb-unlocked';
+
+  function unlockUsbFolder(silent = false) {
+    usbIcon?.classList.add('is-plugged');
+    if (usbFolderIcon) usbFolderIcon.hidden = false;
+    try { localStorage.setItem(USB_KEY, '1'); } catch (_) {}
+    if (!silent) {
+      soundEngine.usbChime();
+      showEggToast('Found New Hardware: KITE_SECRET_USB (E:) unlocked!', 'usb-drive');
+      openXpWin('usbfolder');
+    }
+  }
+
+  try {
+    if (localStorage.getItem(USB_KEY) === '1') unlockUsbFolder(true);
+  } catch (_) {}
+
+  function rectsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  if (usbIcon && xpBgEl) {
+    let uOffX = 0;
+    let uOffY = 0;
+    let uMoved = false;
+    usbIcon.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const r = usbIcon.getBoundingClientRect();
+      uOffX = e.clientX - r.left;
+      uOffY = e.clientY - r.top;
+      uMoved = false;
+      usbIcon.setPointerCapture(e.pointerId);
+      xpBgEl.classList.add('usb-dragging');
+    });
+    usbIcon.addEventListener('pointermove', (e) => {
+      if (!usbIcon.hasPointerCapture(e.pointerId)) return;
+      uMoved = true;
+      usbIcon.classList.add('dragging');
+      const pRect = xpBgEl.getBoundingClientRect();
+      const maxL = Math.max(0, pRect.width - usbIcon.offsetWidth);
+      const maxT = Math.max(0, pRect.height - usbIcon.offsetHeight);
+      usbIcon.style.left = `${Math.max(0, Math.min(e.clientX - pRect.left - uOffX, maxL))}px`;
+      usbIcon.style.top = `${Math.max(0, Math.min(e.clientY - pRect.top - uOffY, maxT))}px`;
+      usbIcon.style.right = 'auto';
+      usbIcon.style.bottom = 'auto';
+    });
+    usbIcon.addEventListener('lostpointercapture', () => {
+      usbIcon.classList.remove('dragging');
+      xpBgEl.classList.remove('usb-dragging');
+      const uRect = usbIcon.getBoundingClientRect();
+      const targets = [startBtnEl, recycleIconEl, dockZoneEl].filter(Boolean);
+      const hit = targets.some((t) => rectsOverlap(uRect, t.getBoundingClientRect()));
+      if (hit) {
+        unlockUsbFolder(false);
+        announce('USB drive plugged in. Secret folder unlocked.');
+      } else if (uMoved) {
+        // Snap gently back to corner if not dropped on target
+        usbIcon.style.left = '';
+        usbIcon.style.top = '';
+        usbIcon.style.right = '';
+        usbIcon.style.bottom = '';
+        showEggToast('Hint: Drop USB_KITE onto Start, Recycle Bin, or the green USB port!');
+      }
+    });
+    usbIcon.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        unlockUsbFolder(false);
+      }
+    });
+  }
+
+  /* --- 5. Interactive "Cassette / Dial-Up" Secret Frequency Radio --- */
+  const radioWrap = document.querySelector('#secret-radio');
+  const radioKnob = document.querySelector('#radio-knob');
+  const radioFreqEl = document.querySelector('#radio-freq');
+  const radioHintEl = document.querySelector('#radio-hint');
+  const radioLed = document.querySelector('#radio-led');
+  const radioRange = document.querySelector('#radio-range');
+  const radioBars = [...document.querySelectorAll('#secret-radio .radio-meter i')];
+
+  const STATIONS = [
+    {
+      freq: 88.7,
+      secretId: 'radio-887',
+      hint: "88.7 LO-FI: Try 'messi' or 'chitti' in Terminal.cmd!",
+      play: () => soundEngine.playMotif([[261.63, 0, 0.5], [329.63, 0.08, 0.45], [392.0, 0.16, 0.48], [493.88, 0.24, 0.65]])
+    },
+    {
+      freq: 99.9,
+      secretId: 'radio-999',
+      hint: '99.9 MORSE (-.- .. - .): Drag the floppy USB to Start!',
+      play: () => {
+        soundEngine.playMorse('-.- .. - .', 680);
+        if (radioLed) {
+          radioLed.classList.add('is-morse');
+          setTimeout(() => radioLed.classList.remove('is-morse'), 1400);
+        }
+      }
+    },
+    {
+      freq: 104.3,
+      secretId: 'radio-1043',
+      hint: "104.3 SYNTH: Right-click XP desktop or try 'thanos'!",
+      play: () => soundEngine.playMotif([[523.25, 0, 0.12, 'square'], [659.25, 0.12, 0.12, 'square'], [783.99, 0.24, 0.14, 'square'], [1046.5, 0.36, 0.28, 'sine']])
+    }
+  ];
+
+  let curFreq = 88.0;
+  let lastLockedFreq = null;
+  let staticStopTimer = null;
+
+  function setFrequency(val, isDragging = false) {
+    curFreq = Math.max(87.5, Math.min(108.0, Math.round(val * 10) / 10));
+    const deg = ((curFreq - 87.5) / (108.0 - 87.5)) * 270 - 135;
+    if (radioKnob) radioKnob.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    if (radioFreqEl) radioFreqEl.textContent = curFreq.toFixed(1);
+    if (radioRange) radioRange.value = String(curFreq);
+
+    let bestStation = null;
+    let bestDist = Infinity;
+    for (const st of STATIONS) {
+      const dist = Math.abs(curFreq - st.freq);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestStation = st;
+      }
+    }
+
+    const strength = bestDist <= 1.2 ? Math.max(1, Math.round((1 - bestDist / 1.2) * 5)) : 1;
+    radioBars.forEach((bar, i) => bar.classList.toggle('lit', i < strength));
+
+    const locked = bestStation && bestDist <= 0.25;
+    radioWrap?.classList.toggle('is-locked', Boolean(locked));
+    radioLed?.classList.toggle('is-locked', Boolean(locked));
+
+    if (locked) {
+      if (radioHintEl) radioHintEl.textContent = bestStation.hint;
+      soundEngine.setRadioStatic(0.08);
+      if (lastLockedFreq !== bestStation.freq) {
+        lastLockedFreq = bestStation.freq;
+        bestStation.play();
+        showEggToast(`Radio locked ${bestStation.freq.toFixed(1)} MHz!`, bestStation.secretId);
+      }
+    } else {
+      lastLockedFreq = null;
+      if (radioHintEl) radioHintEl.textContent = 'TUNE: 88.7 · 99.9 · 104.3';
+      if (isDragging) {
+        soundEngine.setRadioStatic(0.85);
+        clearTimeout(staticStopTimer);
+        staticStopTimer = setTimeout(() => soundEngine.setRadioStatic(0), 260);
+      }
+    }
+  }
+
+  if (radioKnob) {
+    let startX = 0;
+    let startFreq = curFreq;
+    radioKnob.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      startX = e.clientX;
+      startFreq = curFreq;
+      radioKnob.setPointerCapture(e.pointerId);
+      if (!soundEngine.isEnabled()) soundEngine.setEnabled(true);
+    });
+    radioKnob.addEventListener('pointermove', (e) => {
+      if (!radioKnob.hasPointerCapture(e.pointerId)) return;
+      radioKnob.classList.add('dragging');
+      const delta = (e.clientX - startX) * 0.08;
+      setFrequency(startFreq + delta, true);
+    });
+    radioKnob.addEventListener('lostpointercapture', () => {
+      radioKnob.classList.remove('dragging');
+      soundEngine.setRadioStatic(0);
+    });
+    radioKnob.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setFrequency(curFreq + 0.1, true);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setFrequency(curFreq - 0.1, true);
+      }
+    });
+  }
+  radioRange?.addEventListener('input', () => setFrequency(parseFloat(radioRange.value), true));
+  setFrequency(88.0, false);
+
+  window.kiteFeatures = { setLateNight, summonKitey, spawnErrorPopup, unlockUsbFolder, setFrequency };
+})();

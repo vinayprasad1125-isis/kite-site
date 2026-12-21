@@ -66,7 +66,7 @@
       </div>
       <div class="bios-footer">
         <span>↑↓ Select</span>
-        <span>F10 Save &amp; Exit</span>
+        <button type="button" class="bios-overlay-f10" id="bios-overlay-reboot">F10 Save &amp; Exit</button>
         <span>ESC Quit</span>
         <span>© KITE SRM Ramapuram 2026</span>
       </div>
@@ -109,6 +109,20 @@
         </svg>
         <span class="sound-label" id="sound-label">OFF</span>
       </button>
+      <button type="button" class="util-btn late-night-btn mono" id="late-night-toggle" aria-pressed="false"
+        title="Toggle Late-Night Commit Ambience Mode (auto after 10 PM)">
+        <span class="ln-ico" aria-hidden="true">🌙</span>
+        <span class="ln-label" id="late-night-label">2AM</span>
+      </button>
+      <button type="button" class="util-btn arc-reactor-btn mono" id="arc-reactor-btn" aria-pressed="false" title="Toggle Stark Mark-HUD (Arc Reactor)">
+        <svg class="arc-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="12" cy="12" r="5.2" stroke="currentColor" stroke-width="1.2" opacity="0.8"/>
+          <circle cx="12" cy="12" r="2.4" fill="currentColor"/>
+          <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+        <span class="arc-label">HUD</span>
+      </button>
       <button class="util-btn mono" id="bios-open" title="System BIOS (F2)">BIOS</button>
       <button class="util-btn mono" id="fs-toggle" title="Toggle Fullscreen">⛶</button>
     </div>
@@ -119,23 +133,58 @@
     <section class="story-stage" id="home" aria-label="Home and About">
       <div class="story-sticky" id="about">
         <!-- Turntable / Vinyl Record Player (revealed through KITE) -->
-        <div class="turntable">
-          <div class="vinyl-wrap">
+        <div class="turntable" data-lp="classic">
+          <!-- Physical Record Crate (Swap the LP) -->
+          <aside class="record-crate" id="record-crate" aria-label="Record crate — swap vinyl LP">
+            <div class="crate-label mono">LP CRATE · 03</div>
+            <div class="crate-slots" role="radiogroup" aria-label="Select vinyl record">
+              <button type="button" class="lp-sleeve is-loaded" data-lp="classic" role="radio" aria-checked="true" title="Synécheia OST — Classic Amber Pressing">
+                <span class="sleeve-disc" aria-hidden="true"></span>
+                <span class="sleeve-cover cover-classic">
+                  <small class="mono">LP-01</small>
+                  <strong>Synécheia<br>OST</strong>
+                  <em class="mono">WARM MIX</em>
+                </span>
+              </button>
+              <button type="button" class="lp-sleeve" data-lp="lofi" role="radio" aria-checked="false" title="Lo-Fi Coding Night — Marbled Blue Pressing">
+                <span class="sleeve-disc" aria-hidden="true"></span>
+                <span class="sleeve-cover cover-lofi">
+                  <small class="mono">LP-02</small>
+                  <strong>Lo-Fi Coding<br>Night</strong>
+                  <em class="mono">LOW-PASS · 0.86×</em>
+                </span>
+              </button>
+              <button type="button" class="lp-sleeve" data-lp="demo" role="radio" aria-checked="false" title="Demo Day Live — Sunburst Emerald Pressing">
+                <span class="sleeve-disc" aria-hidden="true"></span>
+                <span class="sleeve-cover cover-demo">
+                  <small class="mono">LP-03</small>
+                  <strong>Demo Day<br>Live</strong>
+                  <em class="mono">BRIGHT LIVE EQ</em>
+                </span>
+              </button>
+            </div>
+            <div class="crate-slat" aria-hidden="true"><span>KITE PRESSING</span></div>
+          </aside>
+
+          <div class="vinyl-wrap" id="vinyl-wrap">
+            <!-- Audio-Reactive Radial Platter Visualizer -->
+            <canvas class="vinyl-viz" id="vinyl-viz" width="600" height="600" aria-hidden="true"></canvas>
             <!-- 33⅓ RPM Strobe Platter Ring + Interactive Pilot Lamp + Sling-Ring Portal -->
             <div class="sling-portal" id="sling-portal" aria-hidden="true"></div>
             <div class="platter-strobe" id="platter-strobe" aria-hidden="true"></div>
             <button type="button" class="strobe-lamp" id="strobe-lamp" aria-label="Strobe lamp (tap 3x for club lights)" title="Strobe lamp"></button>
 
-            <div class="vinyl-disc" id="vinyl-disc" aria-label="Interactive vinyl record: drag to scratch, click grooves for chapters 1 to 3">
+            <div class="vinyl-disc lp-classic" id="vinyl-disc" aria-label="Interactive vinyl record: drag to scratch, swipe fast to blow off dust, click grooves for chapters 1 to 3">
               <div class="vinyl-grooves"></div>
+              <canvas class="vinyl-dust" id="vinyl-dust" width="520" height="520" aria-hidden="true"></canvas>
               <div class="vinyl-label label-1" id="vinyl-label-1">
-                <div class="label-ring mono">ABOUT US · ABOUT US · ABOUT US · ABOUT US ·</div>
+                <div class="label-ring mono" id="label-ring-1">SYNÉCHEIA OST · SIDE A · ABOUT US · KITE ·</div>
               </div>
               <div class="vinyl-label label-2" id="vinyl-label-2">
-                <div class="label-ring mono">33⅓ RPM · WE BUILD · ANDROID · WEB · CLOUD ·</div>
+                <div class="label-ring mono" id="label-ring-2">33⅓ RPM · WE BUILD · ANDROID · WEB · CLOUD ·</div>
               </div>
               <div class="vinyl-label label-3" id="vinyl-label-3">
-                <div class="label-ring mono">BUILD IN THE OPEN · TEACH WHAT WE LEARN · GIVE BACK ·</div>
+                <div class="label-ring mono" id="label-ring-3">BUILD IN THE OPEN · TEACH WHAT WE LEARN · GIVE BACK ·</div>
               </div>
             </div>
 
@@ -268,8 +317,26 @@
           </div>
           <div class="turntable-hud mono" id="turntable-hud">
             <button type="button" class="rpm-badge" id="rpm-badge" title="Click to cycle RPM speed (33⅓ / 45 / 78 / 16)"><i></i><b id="rpm-text">33⅓ RPM</b></button>
+            <span class="lp-now" id="lp-now">SYNÉCHEIA OST</span>
             <span class="track-time" id="track-time">00:00 / 02:43</span>
-            <span class="hud-hint">DRAG TO SCRATCH · CLICK GROOVES FOR CH 1–3 · CUE TO PAUSE</span>
+            <button type="button" class="dust-btn" id="dust-btn" title="Blow off dust specks (or swipe quickly across the vinyl)">DUST <b id="dust-pct">100%</b></button>
+            <div class="secret-radio" id="secret-radio" aria-label="Secret frequency radio tuner">
+              <button type="button" class="radio-knob" id="radio-knob" aria-label="Radio tuning knob. Drag or use arrow keys to tune frequencies from 87.5 to 108.0 MHz." title="Drag or use ←/→ keys to tune secret frequencies">
+                <span class="radio-knob-notch" aria-hidden="true"></span>
+              </button>
+              <div class="radio-display">
+                <div class="radio-freq-row">
+                  <span class="radio-band">FM</span>
+                  <b class="radio-freq" id="radio-freq">88.0</b>
+                  <span class="radio-unit">MHz</span>
+                  <i class="radio-led" id="radio-led" aria-hidden="true"></i>
+                </div>
+                <div class="radio-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+                <span class="radio-hint" id="radio-hint">TUNE: 88.7 · 99.9 · 104.3</span>
+              </div>
+              <input type="range" class="radio-range-sr" id="radio-range" min="87.5" max="108.0" step="0.1" value="88.0" aria-label="Fine tune radio frequency">
+            </div>
+            <span class="hud-hint">SWIPE TO DUST · DRAG TO SCRATCH · CLICK GROOVES · TUNE RADIO</span>
           </div>
           <audio id="turntable-audio" src="assets/turntable-song.mp3" preload="auto" loop></audio>
         </div>
@@ -299,11 +366,29 @@
           <div class="diary-pages" id="diary-pages">
             <!-- Page 1: Technical -->
             <article class="diary-page" data-page="0" style="z-index: 4;">
-              <div class="page-polaroid">
-                <div class="washi-tape top-left"></div>
-                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/6.png?tr=f-auto,w-800,q-auto" alt="Innovation in Action">
-                <span>Innovation in Action</span>
-                <div class="sticker">💾</div>
+              <canvas class="diary-draw-layer" aria-hidden="true"></canvas>
+              <div class="diary-sticker-layer" aria-label="Placed stickers on Technical page"></div>
+              <div class="page-polaroid-scene">
+                <div class="page-polaroid polaroid-flipper" role="button" tabindex="0" aria-pressed="false" aria-label="Flip polaroid: Innovation in Action">
+                  <div class="polaroid-face polaroid-front">
+                    <div class="washi-tape top-left"></div>
+                    <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/6.png?tr=f-auto,w-800,q-auto" alt="Innovation in Action">
+                    <span>Innovation in Action</span>
+                    <em class="flip-hint mono" aria-hidden="true">↻ FLIP</em>
+                    <div class="sticker">💾</div>
+                  </div>
+                  <div class="polaroid-face polaroid-back" aria-hidden="true">
+                    <div class="washi-tape top-left"></div>
+                    <small class="back-stamp mono">TECH WING · OCT 2026</small>
+                    <p class="back-note">"Shipped the v2 portal at 2:47 AM after three coffees and one heroic git revert."</p>
+                    <div class="back-meta mono">
+                      <span><b>STACK:</b> React · Node · Flutter</span>
+                      <span><b>CREDIT:</b> Technical Team</span>
+                    </div>
+                    <a class="back-link mono" href="#events">See Bit N Build ↗</a>
+                    <em class="flip-hint mono">↻ FRONT</em>
+                  </div>
+                </div>
               </div>
               <div class="page-content">
                 <h2 class="diary-title">Technical</h2>
@@ -317,11 +402,29 @@
 
             <!-- Page 2: Design -->
             <article class="diary-page" data-page="1" style="z-index: 3;">
-              <div class="page-polaroid">
-                <div class="washi-tape top-left blue"></div>
-                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/4.png?tr=f-auto,w-800,q-auto" alt="Creativity in Motion">
-                <span>Creativity in Motion</span>
-                <div class="sticker">🎨</div>
+              <canvas class="diary-draw-layer" aria-hidden="true"></canvas>
+              <div class="diary-sticker-layer" aria-label="Placed stickers on Design page"></div>
+              <div class="page-polaroid-scene">
+                <div class="page-polaroid polaroid-flipper" role="button" tabindex="0" aria-pressed="false" aria-label="Flip polaroid: Creativity in Motion">
+                  <div class="polaroid-face polaroid-front">
+                    <div class="washi-tape top-left blue"></div>
+                    <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/4.png?tr=f-auto,w-800,q-auto" alt="Creativity in Motion">
+                    <span>Creativity in Motion</span>
+                    <em class="flip-hint mono" aria-hidden="true">↻ FLIP</em>
+                    <div class="sticker">🎨</div>
+                  </div>
+                  <div class="polaroid-face polaroid-back" aria-hidden="true">
+                    <div class="washi-tape top-left blue"></div>
+                    <small class="back-stamp mono">DESIGN STUDIO · NOV 2026</small>
+                    <p class="back-note">"Renamed the file final_FINAL_v7.fig — and still nudged the kerning by 0.5px."</p>
+                    <div class="back-meta mono">
+                      <span><b>TOOLS:</b> Figma · Motion · Type</span>
+                      <span><b>CREDIT:</b> Design Team</span>
+                    </div>
+                    <a class="back-link mono" href="#events">See What If? ↗</a>
+                    <em class="flip-hint mono">↻ FRONT</em>
+                  </div>
+                </div>
               </div>
               <div class="page-content">
                 <h2 class="diary-title">Design</h2>
@@ -335,11 +438,29 @@
 
             <!-- Page 3: Community -->
             <article class="diary-page" data-page="2" style="z-index: 2;">
-              <div class="page-polaroid">
-                <div class="washi-tape top-left"></div>
-                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/7.png?tr=f-auto,w-800,q-auto" alt="Built on Connection">
-                <span>Built on Connection</span>
-                <div class="sticker">🌍</div>
+              <canvas class="diary-draw-layer" aria-hidden="true"></canvas>
+              <div class="diary-sticker-layer" aria-label="Placed stickers on Community page"></div>
+              <div class="page-polaroid-scene">
+                <div class="page-polaroid polaroid-flipper" role="button" tabindex="0" aria-pressed="false" aria-label="Flip polaroid: Built on Connection">
+                  <div class="polaroid-face polaroid-front">
+                    <div class="washi-tape top-left"></div>
+                    <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/7.png?tr=f-auto,w-800,q-auto" alt="Built on Connection">
+                    <span>Built on Connection</span>
+                    <em class="flip-hint mono" aria-hidden="true">↻ FLIP</em>
+                    <div class="sticker">🌍</div>
+                  </div>
+                  <div class="polaroid-face polaroid-back" aria-hidden="true">
+                    <div class="washi-tape top-left"></div>
+                    <small class="back-stamp mono">CAMPUS HALL · AUG 2026</small>
+                    <p class="back-note">"Half the auditorium stayed two hours after Unplug just trading side-project ideas."</p>
+                    <div class="back-meta mono">
+                      <span><b>CREW:</b> 24 Builders · 8 Teams</span>
+                      <span><b>CREDIT:</b> Outreach &amp; Ops</span>
+                    </div>
+                    <a class="back-link mono" href="#events">See Unplug ↗</a>
+                    <em class="flip-hint mono">↻ FRONT</em>
+                  </div>
+                </div>
               </div>
               <div class="page-content">
                 <h2 class="diary-title">Community</h2>
@@ -353,11 +474,29 @@
 
             <!-- Page 4: Entrepreneurship -->
             <article class="diary-page" data-page="3" style="z-index: 1;">
-              <div class="page-polaroid">
-                <div class="washi-tape top-left blue"></div>
-                <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/3.png?tr=f-auto,w-800,q-auto" alt="From Vision to Venture">
-                <span>From Vision to Venture</span>
-                <div class="sticker">📢</div>
+              <canvas class="diary-draw-layer" aria-hidden="true"></canvas>
+              <div class="diary-sticker-layer" aria-label="Placed stickers on Entrepreneurship page"></div>
+              <div class="page-polaroid-scene">
+                <div class="page-polaroid polaroid-flipper" role="button" tabindex="0" aria-pressed="false" aria-label="Flip polaroid: From Vision to Venture">
+                  <div class="polaroid-face polaroid-front">
+                    <div class="washi-tape top-left blue"></div>
+                    <img src="https://ik.imagekit.io/9yzb99hnu/gdg-crce/posters/3.png?tr=f-auto,w-800,q-auto" alt="From Vision to Venture">
+                    <span>From Vision to Venture</span>
+                    <em class="flip-hint mono" aria-hidden="true">↻ FLIP</em>
+                    <div class="sticker">📢</div>
+                  </div>
+                  <div class="polaroid-face polaroid-back" aria-hidden="true">
+                    <div class="washi-tape top-left blue"></div>
+                    <small class="back-stamp mono">DEMO DAY · DEC 2026</small>
+                    <p class="back-note">"Pitch deck built on Friday night, first prototype demoed live on Saturday morning."</p>
+                    <div class="back-meta mono">
+                      <span><b>TRACK:</b> Launchpad · Founders</span>
+                      <span><b>CREDIT:</b> Venture Cell</span>
+                    </div>
+                    <a class="back-link mono" href="#events">See Pitch Perfect ↗</a>
+                    <em class="flip-hint mono">↻ FRONT</em>
+                  </div>
+                </div>
               </div>
               <div class="page-content">
                 <h2 class="diary-title">Entrepreneurship</h2>
@@ -369,7 +508,25 @@
               </div>
             </article>
           </div>
+          <!-- Scrapbook Interactive Toolbar: Flip / Sticker Tray / Live Highlighter -->
+          <div class="diary-toolbar mono" id="diary-toolbar" role="toolbar" aria-label="Scrapbook creative tools">
+            <button type="button" class="dt-btn active" data-dtool="browse" aria-pressed="true" title="Click polaroids to flip notes, drag placed stickers">↻ Flip</button>
+            <button type="button" class="dt-btn" data-dtool="stickers" aria-pressed="false" aria-expanded="false" aria-controls="sticker-drawer" title="Open peel-and-stick campus sticker tray">★ Stickers</button>
+            <span class="dt-sep" aria-hidden="true"></span>
+            <button type="button" class="dt-btn dt-mark dt-amber" data-dtool="amber" aria-pressed="false" title="Highlight with amber marker"><i></i>Amber</button>
+            <button type="button" class="dt-btn dt-mark dt-blue" data-dtool="blue" aria-pressed="false" title="Highlight with blue marker"><i></i>Blue</button>
+            <button type="button" class="dt-btn" data-dtool="eraser" aria-pressed="false" title="Erase marker strokes">⌫ Erase</button>
+            <button type="button" class="dt-btn dt-clear" id="diary-clear-page" title="Clear marker ink & stickers on this page">Clear</button>
+          </div>
+          <div class="sticker-drawer" id="sticker-drawer" hidden role="region" aria-label="Sticker sheet">
+            <div class="sticker-drawer-head mono">
+              <span>WAX-PAPER STICKERS · CLICK OR DRAG ONTO PAGE</span>
+              <button type="button" id="sticker-drawer-close" aria-label="Close sticker tray">✕</button>
+            </div>
+            <div class="sticker-sheet" id="sticker-sheet"></div>
+          </div>
           <div class="diary-indicator mono" id="diary-indicator">PAGE 01 / 04 · SCROLL TO FLIP</div>
+          <div class="visually-hidden" id="diary-live" aria-live="polite"></div>
         </div>
       </div>
     </section>
@@ -401,7 +558,37 @@
                   <p class="mono" id="event-desc">WHERE LEGACIES FIND THEIR FIRST CHAPTER</p>
                 </div>
               </div>
+              <button type="button" class="spray-open-btn mono" id="spray-open-btn" title="Leave a tag on the Guest Brick wall">🎨 + Spray Tag</button>
+              <button type="button" class="spidey-web-btn mono" id="spidey-web-btn" aria-pressed="false" title="Spider-Man Web-Shoot Mode: click & yank UI elements!">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" stroke="currentColor" stroke-width="1.1"/>
+                  <circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.1"/>
+                </svg>
+                <span>Web Mode</span>
+              </button>
               <div class="alley-minimap" id="alley-minimap"></div>
+            </div>
+
+            <!-- Guest Brick Spray Tag Popover -->
+            <div class="spray-modal" id="spray-modal" hidden role="dialog" aria-label="Spray a tag on the Guest Brick wall">
+              <div class="spray-head mono">
+                <span>GUEST BRICK · SPRAY TAG</span>
+                <button type="button" class="balloon-close" id="spray-close" aria-label="Close spray dialog">✕</button>
+              </div>
+              <form id="spray-form" autocomplete="off">
+                <input type="text" id="spray-text" placeholder="Your tag (max 16 chars)" maxlength="16" required>
+                <div class="spray-colors" id="spray-colors" role="group" aria-label="Spray paint color">
+                  <button type="button" class="sp-col active" data-color="#fde047" style="background:#fde047" aria-label="Yellow"></button>
+                  <button type="button" class="sp-col" data-color="#67e8f9" style="background:#67e8f9" aria-label="Cyan"></button>
+                  <button type="button" class="sp-col" data-color="#fb7185" style="background:#fb7185" aria-label="Pink"></button>
+                  <button type="button" class="sp-col" data-color="#86efac" style="background:#86efac" aria-label="Green"></button>
+                  <button type="button" class="sp-col" data-color="#fdba74" style="background:#fdba74" aria-label="Orange"></button>
+                  <button type="button" class="sp-col" data-color="#ffffff" style="background:#ffffff" aria-label="White"></button>
+                </div>
+                <button type="submit" class="spray-submit">Paint on Guest Brick</button>
+                <small class="mono spray-mode" id="spray-mode-badge">LOCAL DEMO MODE</small>
+              </form>
             </div>
           </div>
         </div>
@@ -414,12 +601,213 @@
       <div class="xp-sticky">
         <div class="xp-desktop-bg" id="xp-desktop-bg">
           <!-- Left Desktop Icons -->
-          <div class="xp-left-icons">
+          <div class="xp-left-icons" id="xp-left-icons">
             <button type="button" class="xp-d-icon" data-win="kitebook" aria-label="Open the kitebook"><span>🌐</span><small>the kitebook</small></button>
             <button type="button" class="xp-d-icon" data-win="council" aria-label="Open Council 2026-27"><span>📁</span><small>Council 2026-27</small></button>
             <button type="button" class="xp-d-icon" data-win="terminal" aria-label="Open Terminal.cmd"><span>⌘</span><small>Terminal.cmd</small></button>
             <button type="button" class="xp-d-icon" data-win="readme" aria-label="Open ReadMe.txt"><span>📝</span><small>ReadMe.txt</small></button>
             <button type="button" class="xp-d-icon" data-win="paint" aria-label="Open XP Paint"><span>🎨</span><small>XP Paint</small></button>
+            <button type="button" class="xp-d-icon" data-win="leaderboard" aria-label="Open Leaderboard"><span>🏆</span><small>Leaderboard</small></button>
+            <button type="button" class="xp-d-icon" data-win="recycle" id="icon-recycle" aria-label="Open Recycle Bin"><span>🗑️</span><small>Recycle Bin</small></button>
+            <button type="button" class="xp-d-icon" data-win="messenger" aria-label="Open KITE Messenger"><span>💬</span><small>KITE Messenger</small></button>
+            <button type="button" class="xp-d-icon" data-win="winamp" aria-label="Open Winamp EQ"><span>⚡</span><small>Winamp EQ</small></button>
+            <button type="button" class="xp-d-icon" data-win="arcade" aria-label="Open KiteRun.exe"><span>🪁</span><small>KiteRun.exe</small></button>
+            <button type="button" class="xp-d-icon" data-win="pass" aria-label="Open Builder Pass Generator"><span>🪪</span><small>ID Pass.exe</small></button>
+            <button type="button" class="xp-d-icon" data-win="errorgen" aria-label="Open XP Error Dialog Generator"><span>⚠️</span><small>ErrorGen.exe</small></button>
+            <button type="button" class="xp-d-icon usb-unlocked-icon" data-win="usbfolder" id="icon-usb-folder" aria-label="Open E:\SECRET_STASH" hidden><span>📂</span><small>E:\SECRET</small></button>
+          </div>
+
+          <!-- Late-Night Rain Particle Canvas (on XP Desktop window glass) -->
+          <canvas class="xp-rain-canvas" id="xp-rain-canvas" aria-hidden="true"></canvas>
+
+          <!-- Hidden Draggable Floppy/USB Drive Icon (bottom-right corner) -->
+          <button type="button" class="usb-drive-icon" id="usb-drive-icon" aria-label="Hidden floppy USB drive. Drag to Start or Recycle Bin, or press Enter to plug in." title="Drag me to Start or Recycle Bin...">
+            <span class="usb-ico" aria-hidden="true">💾</span>
+            <small class="mono">USB_KITE</small>
+          </button>
+          <div class="usb-dock-zone mono" id="usb-dock-zone" aria-hidden="true">⏏ DROP USB HERE</div>
+
+          <!-- Spawned Custom XP Error Dialog Popups Layer -->
+          <div class="xp-error-popups" id="xp-error-popups" aria-label="Custom XP error dialogs"></div>
+
+          <!-- Clippy-Style "Ghost in the Shell" Paper Plane / Kite Mascot -->
+          <div class="kitey-assistant" id="kitey-assistant" role="complementary" aria-label="Kitey desktop assistant" hidden>
+            <div class="kitey-bubble" id="kitey-bubble" hidden>
+              <div class="kitey-bubble-head">
+                <strong class="mono">KITEY v0.9</strong>
+                <button type="button" class="kitey-swat" id="kitey-swat" aria-label="Swat Kitey away">✕</button>
+              </div>
+              <p class="kitey-msg" id="kitey-msg">It looks like you're procrastinating on your 75% attendance. Want me to open Terminal.cmd?</p>
+              <div class="kitey-actions">
+                <button type="button" class="kitey-btn kitey-btn-primary" id="kitey-act-primary">Open Terminal.cmd</button>
+                <button type="button" class="kitey-btn" id="kitey-act-next">Next tip</button>
+                <button type="button" class="kitey-btn kitey-btn-swat" id="kitey-act-swat">Swat!</button>
+              </div>
+            </div>
+            <button type="button" class="kitey-handle" id="kitey-handle" aria-label="Kitey assistant handle. Drag or use arrow keys to move.">
+              <svg class="kitey-svg" viewBox="0 0 84 84" width="64" height="64" aria-hidden="true">
+                <defs>
+                  <linearGradient id="kitey-paper-a" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f8fafc"/>
+                    <stop offset="100%" stop-color="#cbd5e1"/>
+                  </linearGradient>
+                  <linearGradient id="kitey-paper-b" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#93c5fd"/>
+                    <stop offset="100%" stop-color="#3b82f6"/>
+                  </linearGradient>
+                </defs>
+                <!-- Tail ribbon -->
+                <path class="kitey-tail" d="M22 60 Q14 70 24 76 T16 82" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+                <!-- Paper plane / kite body -->
+                <polygon points="42,8 74,40 42,70 12,40" fill="url(#kitey-paper-a)" stroke="#1e293b" stroke-width="2" stroke-linejoin="round"/>
+                <polygon points="42,8 74,40 42,40" fill="url(#kitey-paper-b)" stroke="#1e293b" stroke-width="1.5" stroke-linejoin="round" opacity="0.88"/>
+                <line x1="42" y1="8" x2="42" y2="70" stroke="#1e293b" stroke-width="1.5" opacity="0.55"/>
+                <line x1="12" y1="40" x2="74" y2="40" stroke="#1e293b" stroke-width="1.5" opacity="0.4"/>
+                <!-- Expressive Clippy-like eyes -->
+                <g class="kitey-eyes">
+                  <ellipse cx="34" cy="36" rx="5" ry="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+                  <ellipse cx="50" cy="36" rx="5" ry="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+                  <circle class="kitey-pupil" cx="35" cy="37" r="2.3" fill="#0f172a"/>
+                  <circle class="kitey-pupil" cx="51" cy="37" r="2.3" fill="#0f172a"/>
+                </g>
+                <!-- Eyebrow smirk -->
+                <path d="M28 28 Q34 25 39 28" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M45 28 Q50 26 56 29" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="visually-hidden" id="drag-live-region" aria-live="polite"></div>
+
+          <!-- Adjustable CRT Scanline Overlay (controlled by Display Properties) -->
+          <div class="xp-crt-overlay" id="xp-crt-overlay" aria-hidden="true"></div>
+
+          <!-- Draggable Sticky Notes Layer -->
+          <div class="xp-sticky-layer" id="xp-sticky-layer" aria-label="Desktop sticky notes"></div>
+
+          <!-- Thor Mjölnir "Are You Worthy?" Desktop Widget -->
+          <div class="mjolnir-widget" id="mjolnir-widget" role="button" tabindex="0" aria-label="Mjölnir — try to lift it (unlock enough secrets to be worthy)">
+            <div class="mjolnir-static" aria-hidden="true">
+              <svg viewBox="0 0 120 120" class="mjolnir-arcs">
+                <path class="arc arc-1" d="M22 52 L34 46 L29 61 L42 54"/>
+                <path class="arc arc-2" d="M98 44 L84 52 L92 63 L77 68"/>
+                <path class="arc arc-3" d="M48 20 L56 32 L45 36 L58 46"/>
+              </svg>
+            </div>
+            <div class="mjolnir-hammer" id="mjolnir-hammer">
+              <svg viewBox="0 0 100 108" width="76" height="82" aria-hidden="true">
+                <defs>
+                  <linearGradient id="mj-metal" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#e2e8f0"/>
+                    <stop offset="35%" stop-color="#94a3b8"/>
+                    <stop offset="70%" stop-color="#475569"/>
+                    <stop offset="100%" stop-color="#cbd5e1"/>
+                  </linearGradient>
+                  <linearGradient id="mj-head-top" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#f8fafc"/>
+                    <stop offset="100%" stop-color="#64748b"/>
+                  </linearGradient>
+                  <linearGradient id="mj-grip" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#3b2210"/>
+                    <stop offset="50%" stop-color="#7c4a26"/>
+                    <stop offset="100%" stop-color="#2b170b"/>
+                  </linearGradient>
+                </defs>
+                <!-- Ground shadow -->
+                <ellipse cx="50" cy="96" rx="28" ry="6" fill="rgba(0,0,0,0.42)"/>
+                <!-- Leather wrist strap -->
+                <path d="M50 86 Q62 94 58 101 Q50 104 44 96" fill="none" stroke="#5c3317" stroke-width="3.2" stroke-linecap="round"/>
+                <!-- Handle -->
+                <rect x="44" y="42" width="12" height="45" rx="3" fill="url(#mj-grip)" stroke="#1e1107" stroke-width="1.4"/>
+                <path d="M44 52h12M44 60h12M44 68h12M44 76h12" stroke="#1e1107" stroke-width="1.2" opacity="0.65"/>
+                <rect x="42" y="83" width="16" height="5" rx="2" fill="#94a3b8" stroke="#334155" stroke-width="1"/>
+                <!-- Hammer head (beveled metallic block) -->
+                <path d="M16 14 L84 14 L92 22 L92 42 L84 50 L16 50 L8 42 L8 22 Z" fill="url(#mj-metal)" stroke="#1e293b" stroke-width="1.8"/>
+                <polygon points="16,14 84,14 78,22 22,22" fill="url(#mj-head-top)" opacity="0.85"/>
+                <rect x="20" y="23" width="60" height="19" rx="2" fill="none" stroke="#e2e8f0" stroke-width="0.9" opacity="0.55"/>
+                <!-- Glowing Nordic rune carving -->
+                <path d="M50 25 L50 39 M44 29 L56 35 M56 29 L44 35" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round" class="mj-rune"/>
+                <!-- Top cap -->
+                <ellipse cx="50" cy="14" rx="7" ry="2.5" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>
+              </svg>
+            </div>
+            <div class="mjolnir-badge mono" id="mjolnir-badge">MJÖLNIR</div>
+          </div>
+
+          <!-- TVA Sacred Timeline Window -->
+          <div class="tva-win" id="tva-timeline-win" role="dialog" aria-modal="false" aria-labelledby="tva-title" hidden>
+            <div class="tva-head mono">
+              <div class="tva-head-left">
+                <span class="tva-logo-badge">TVA</span>
+                <span id="tva-title">SACRED TIMELINE // TEMPAD v4.1</span>
+              </div>
+              <div class="tva-head-actions">
+                <button type="button" class="tva-prune-mode-btn" id="tva-prune-btn" title="Trigger amber prune glitch on selected event">✂ PRUNE</button>
+                <button type="button" class="tva-close-btn" id="tva-close-btn" aria-label="Close TVA Timeline">✕</button>
+              </div>
+            </div>
+            <div class="tva-crt">
+              <div class="tva-status-strip mono">
+                <span>STATUS: <b id="tva-status-text">NOMINAL · 0 VARIANCES</b></span>
+                <span class="tva-pulse-dot">● LIVE BRANCH MONITOR</span>
+              </div>
+              <div class="tva-canvas-wrap">
+                <svg class="tva-svg" id="tva-svg" viewBox="0 0 680 230" role="img" aria-label="Branching Sacred Timeline map">
+                  <!-- Horizontal Sacred Timeline core -->
+                  <line x1="20" y1="115" x2="660" y2="115" class="tva-core-line"/>
+                  <line x1="20" y1="115" x2="660" y2="115" class="tva-core-glow"/>
+                  <!-- Nexus Branches -->
+                  <path d="M120 115 C165 115, 175 48, 260 44 L340 42" class="tva-branch" data-branch="genesis"/>
+                  <path d="M295 115 C340 115, 360 182, 445 186 L530 188" class="tva-branch" data-branch="council"/>
+                  <path d="M460 115 C500 115, 520 56, 595 52 L650 50" class="tva-branch tva-branch-red" data-branch="hackathon"/>
+                  <!-- Nodes -->
+                  <g class="tva-node is-selected" data-node="genesis" data-target="#events" tabindex="0">
+                    <circle cx="120" cy="115" r="9" class="tva-node-ring"/>
+                    <circle cx="120" cy="115" r="4" class="tva-node-core"/>
+                    <text x="120" y="142" text-anchor="middle" class="tva-node-label">2024 · GENESIS</text>
+                  </g>
+                  <g class="tva-node" data-node="archive" data-target="#home" tabindex="0">
+                    <circle cx="245" cy="115" r="9" class="tva-node-ring"/>
+                    <circle cx="245" cy="115" r="4" class="tva-node-core"/>
+                    <text x="245" y="92" text-anchor="middle" class="tva-node-label">VINYL OST</text>
+                  </g>
+                  <g class="tva-node" data-node="council" data-target="#desktop" tabindex="0">
+                    <circle cx="385" cy="115" r="9" class="tva-node-ring"/>
+                    <circle cx="385" cy="115" r="4" class="tva-node-core"/>
+                    <text x="385" y="142" text-anchor="middle" class="tva-node-label">COUNCIL 26-27</text>
+                  </g>
+                  <g class="tva-node" data-node="diary" data-target="#diary" tabindex="0">
+                    <circle cx="495" cy="115" r="9" class="tva-node-ring"/>
+                    <circle cx="495" cy="115" r="4" class="tva-node-core"/>
+                    <text x="495" y="92" text-anchor="middle" class="tva-node-label">FIELD DIARY</text>
+                  </g>
+                  <g class="tva-node tva-node-nexus" data-node="hackathon" data-target="#contact" tabindex="0">
+                    <circle cx="595" cy="52" r="10" class="tva-node-ring"/>
+                    <circle cx="595" cy="52" r="4.5" class="tva-node-core"/>
+                    <text x="595" y="34" text-anchor="middle" class="tva-node-label">NEXUS: HACKATHON</text>
+                  </g>
+                </svg>
+              </div>
+              <div class="tva-detail mono" id="tva-detail">
+                <div>
+                  <strong id="tva-node-title">2024 · GENESIS</strong>
+                  <p id="tva-node-desc">First chapter carved on the alleyway brick wall. Variance energy minimal.</p>
+                </div>
+                <div class="tva-detail-btns">
+                  <button type="button" class="tva-warp-btn" id="tva-warp-btn">⏱ WARP TO NODE</button>
+                  <button type="button" class="tva-restore-btn" id="tva-restore-btn" hidden>↺ RESTORE</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right-Click XP Desktop Context Menu -->
+          <div class="xp-ctx-menu" id="xp-ctx-menu" role="menu" hidden>
+            <button type="button" role="menuitem" data-ctx="arrange">Arrange Icons By Grid</button>
+            <button type="button" role="menuitem" data-ctx="refresh">Refresh</button>
+            <hr>
+            <button type="button" role="menuitem" data-ctx="sticky">New Sticky Note</button>
+            <hr>
+            <button type="button" role="menuitem" data-ctx="properties"><b>Properties</b></button>
           </div>
 
           <!-- 1. Minimizing WMP Window -->
@@ -588,6 +976,337 @@ or try XP Paint to leave your mark.
             </div>
           </div>
 
+          <!-- 7. Secrets Found & Campus Leaderboard -->
+          <div class="xp-choreo-win xp-app-win" id="win-leaderboard" data-win-key="leaderboard">
+            <div class="wmp-titlebar">
+              <span>🏆 KITE Campus Leaderboard</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="lb-head mono">
+              <span>MY SECRETS: <b id="lb-my-secrets">0 / 23</b></span>
+              <span class="sync-pill" id="lb-sync-badge">LOCAL DEMO</span>
+            </div>
+            <form class="lb-form" id="lb-form" autocomplete="off">
+              <input type="text" id="lb-handle" placeholder="Your campus handle (max 18)" maxlength="18" required>
+              <button type="submit">Submit My Score</button>
+            </form>
+            <div class="lb-table-wrap">
+              <table class="lb-table">
+                <thead>
+                  <tr><th>#</th><th>Handle</th><th>Secrets</th><th>Score</th></tr>
+                </thead>
+                <tbody id="lb-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 8. Recycle Bin of Rejected Ideas -->
+          <div class="xp-choreo-win xp-app-win" id="win-recycle" data-win-key="recycle">
+            <div class="wmp-titlebar">
+              <span>🗑️ Recycle Bin — Rejected Ideas</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="rb-toolbar">
+              <button type="button" id="rb-empty-btn">Empty Recycle Bin</button>
+              <button type="button" id="rb-restore-btn">Restore All</button>
+              <span class="mono" id="rb-count">6 object(s)</span>
+            </div>
+            <div class="rb-body" id="rb-list"></div>
+            <div class="rb-status mono" id="rb-status">Select a trashed file to inspect why it was banned from production.</div>
+            <div class="xp-mini-dialog" id="rb-dialog" hidden role="alertdialog" aria-label="Confirm empty recycle bin">
+              <div class="xp-mini-head"><span>Confirm File Delete</span><button type="button" id="rb-dlg-x" aria-label="Close dialog">✕</button></div>
+              <div class="xp-mini-body">
+                <p>Permanently delete these priceless questionable decisions?</p>
+                <small>(Your Design Lead will finally sleep peacefully tonight.)</small>
+                <div class="xp-mini-actions">
+                  <button type="button" id="rb-dlg-yes">Yes, Purge It</button>
+                  <button type="button" id="rb-dlg-no">No, Spare Them</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 9. MSN / Yahoo-Style KITE Messenger -->
+          <div class="xp-choreo-win xp-app-win" id="win-messenger" data-win-key="messenger">
+            <div class="wmp-titlebar">
+              <span>💬 KITE Messenger — Connected</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="msn-layout">
+              <aside class="msn-buddies">
+                <div class="msn-me"><b>You</b><small>🟢 Online · Curious</small></div>
+                <div class="msn-group-title">Online (4)</div>
+                <button type="button" class="msn-buddy active" data-buddy="kitebot">🟢 <b>KITE Bot</b><small>Ask me how to join!</small></button>
+                <button type="button" class="msn-buddy" data-buddy="design">🟡 <b>Design Lead</b><small>BRB nudging 0.5px</small></button>
+                <button type="button" class="msn-buddy" data-buddy="tech">🔴 <b>Tech Lead</b><small>Busy · fixing prod</small></button>
+                <button type="button" class="msn-buddy" data-buddy="events">🟢 <b>Events Head</b><small>Ordering samosas</small></button>
+              </aside>
+              <div class="msn-chat">
+                <div class="msn-chat-head">
+                  <span id="msn-active-name">KITE Bot (kite.bot@srmrmp.edu)</span>
+                  <button type="button" class="msn-nudge-btn" id="msn-nudge-btn" title="Send a classic MSN nudge!">⚡ Nudge!</button>
+                </div>
+                <div class="msn-log" id="msn-log" aria-live="polite"></div>
+                <div class="msn-presets" id="msn-presets" role="group" aria-label="Quick FAQ questions">
+                  <button type="button" data-q="join">How to join?</button>
+                  <button type="button" data-q="tech">Technical?</button>
+                  <button type="button" data-q="design">Design?</button>
+                  <button type="button" data-q="events">Events?</button>
+                  <button type="button" data-q="outreach">Outreach?</button>
+                </div>
+                <form class="msn-compose" id="msn-form" autocomplete="off">
+                  <input type="text" id="msn-input" placeholder="Say hi or type a question..." maxlength="160">
+                  <button type="submit">Send</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <!-- 10. Floating Winamp-Style EQ Player -->
+          <div class="xp-choreo-win xp-app-win winamp-win" id="win-winamp" data-win-key="winamp" data-skin="green">
+            <div class="wmp-titlebar winamp-bar">
+              <span>⚡ WINAMP 2.91 — KITE EQ</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="winamp-body">
+              <div class="wa-screen">
+                <div class="wa-led mono">
+                  <span id="wa-time">00:00</span>
+                  <canvas id="winamp-spec" width="144" height="34" aria-hidden="true"></canvas>
+                </div>
+                <div class="wa-track mono" id="wa-track">01. SYNÉCHEIA OST — KITE SRM</div>
+                <div class="wa-controls">
+                  <button type="button" id="wa-prev" title="Previous LP">⏮</button>
+                  <button type="button" id="wa-play" title="Play">▶</button>
+                  <button type="button" id="wa-pause" title="Pause">⏸</button>
+                  <button type="button" id="wa-stop" title="Stop">■</button>
+                  <button type="button" id="wa-next" title="Next LP">⏭</button>
+                  <button type="button" class="wa-skin-btn mono" id="wa-skin-btn" title="Cycle Winamp skin">SKIN</button>
+                </div>
+              </div>
+              <div class="wa-eq">
+                <div class="wa-eq-head mono"><span>3-BAND EQ</span><button type="button" id="wa-eq-flat">FLAT</button></div>
+                <div class="wa-sliders">
+                  <label class="wa-band mono">
+                    <input type="range" id="wa-bass" min="-10" max="12" step="1" value="2" aria-label="Bass gain in dB">
+                    <span>BASS</span>
+                    <b id="wa-bass-val">+2dB</b>
+                  </label>
+                  <label class="wa-band mono">
+                    <input type="range" id="wa-mid" min="-10" max="12" step="1" value="0" aria-label="Mid gain in dB">
+                    <span>MID</span>
+                    <b id="wa-mid-val">0dB</b>
+                  </label>
+                  <label class="wa-band mono">
+                    <input type="range" id="wa-treble" min="-10" max="12" step="1" value="0" aria-label="Treble gain in dB">
+                    <span>TREB</span>
+                    <b id="wa-treble-val">0dB</b>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 11. XP Arcade: KiteRun.exe & Attendance Sweeper -->
+          <div class="xp-choreo-win xp-app-win" id="win-arcade" data-win-key="arcade">
+            <div class="wmp-titlebar">
+              <span>🪁 KiteRun.exe — SRM Arcade</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="arcade-tabs">
+              <button type="button" class="arc-tab active" data-game="kiterun">🪁 KiteRun.exe</button>
+              <button type="button" class="arc-tab" data-game="sweeper">💣 Attendance Sweeper</button>
+              <span class="mono arc-best" id="arc-best">BEST: 0</span>
+            </div>
+            <div class="arc-panel" id="panel-kiterun">
+              <div class="kiterun-stage">
+                <canvas id="kiterun-canvas" width="480" height="290" aria-label="KiteRun arcade game canvas"></canvas>
+                <div class="kiterun-overlay" id="kiterun-overlay">
+                  <strong>KiteRun.exe</strong>
+                  <p>Fly past SRM campus blocks.<br>Click or press <b>Space</b> to lift.</p>
+                  <button type="button" id="kiterun-start">PLAY</button>
+                </div>
+              </div>
+            </div>
+            <div class="arc-panel" id="panel-sweeper" hidden>
+              <div class="sw-bar mono">
+                <span id="sw-mines">⚠️ 10</span>
+                <button type="button" id="sw-reset" aria-label="Restart Attendance Sweeper">🙂</button>
+                <button type="button" id="sw-flag-mode" aria-pressed="false" title="Toggle Flag Mode for touch/trackpad">🚩</button>
+                <span id="sw-time">000s</span>
+              </div>
+              <div class="sw-grid" id="sw-grid" role="grid" aria-label="Attendance Sweeper 8 by 8 board"></div>
+              <div class="sw-msg mono" id="sw-msg">Avoid 74.9% attendance &amp; surprise quizzes!</div>
+            </div>
+          </div>
+
+          <!-- 12. Digital Member / Visitor ID Pass Generator -->
+          <div class="xp-choreo-win xp-app-win" id="win-pass" data-win-key="pass">
+            <div class="wmp-titlebar">
+              <span>🪪 KITE Builder Pass Generator</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="pass-layout">
+              <form class="pass-form" id="pass-form" autocomplete="off">
+                <label>Full Name
+                  <input type="text" id="pass-name" value="Aarav Mehta" maxlength="26" placeholder="Your name">
+                </label>
+                <label>Team
+                  <select id="pass-team">
+                    <option value="Technical">Technical</option>
+                    <option value="Design">Design</option>
+                    <option value="Events">Events</option>
+                    <option value="Outreach">Outreach</option>
+                  </select>
+                </label>
+                <label>Role
+                  <select id="pass-role">
+                    <option value="Builder">Builder</option>
+                    <option value="Member">Member</option>
+                    <option value="Visitor">Visitor</option>
+                    <option value="Alumni">Alumni</option>
+                  </select>
+                </label>
+                <label>Council Term
+                  <select id="pass-batch">
+                    <option value="2026–27">2026–27</option>
+                    <option value="2025–26">2025–26</option>
+                    <option value="2027–28">2027–28</option>
+                  </select>
+                </label>
+                <div class="pass-serial mono">SERIAL: <b id="pass-serial-txt">KITE-26-0000</b></div>
+                <div class="pass-actions">
+                  <button type="button" class="pass-btn-primary" id="pass-download">⬇ Export Story PNG</button>
+                  <button type="button" class="pass-btn-sec" id="pass-copy-serial">Copy Serial</button>
+                </div>
+                <small>Exports crisp 1080×1920 vertical PNG ready for Instagram Stories.</small>
+              </form>
+              <div class="pass-preview-wrap">
+                <canvas id="pass-canvas" width="540" height="960" aria-label="Live preview of KITE Builder Pass"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- 13. Display Properties (Opened from Right-Click Context Menu) -->
+          <div class="xp-choreo-win xp-app-win" id="win-display" data-win-key="display">
+            <div class="wmp-titlebar">
+              <span>🖥️ Display Properties</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="disp-body">
+              <div class="disp-monitor">
+                <div class="disp-screen-preview" id="disp-preview"></div>
+              </div>
+              <div class="disp-group">
+                <strong class="mono">Wallpaper</strong>
+                <div class="disp-wallpapers" id="disp-wallpapers">
+                  <button type="button" class="wp-chip active" data-wp="bliss">Bliss</button>
+                  <button type="button" class="wp-chip" data-wp="midnight">Midnight</button>
+                  <button type="button" class="wp-chip" data-wp="alley">Alley Dusk</button>
+                  <button type="button" class="wp-chip" data-wp="amber">CRT Amber</button>
+                  <button type="button" class="wp-chip" data-wp="paint">Use XP Paint Art</button>
+                </div>
+              </div>
+              <div class="disp-group">
+                <label class="disp-slider mono" for="disp-crt-range">
+                  <span>CRT Scanline Intensity</span>
+                  <b id="disp-crt-val">20%</b>
+                </label>
+                <input type="range" id="disp-crt-range" min="0" max="100" step="5" value="20">
+              </div>
+              <div class="disp-actions">
+                <button type="button" id="disp-apply">OK</button>
+                <button type="button" id="disp-reset">Reset Default</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 14. XP Error Dialog Generator -->
+          <div class="xp-choreo-win xp-app-win" id="win-errorgen" data-win-key="errorgen">
+            <div class="wmp-titlebar">
+              <span>⚠️ ErrorGen.exe — XP Error Dialog Sticker Maker</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="errgen-body">
+              <form class="errgen-form" id="errgen-form" autocomplete="off">
+                <label>Dialog Title
+                  <input type="text" id="errgen-title" value="Attendance Error" maxlength="38" placeholder="Windows Error">
+                </label>
+                <label>Message
+                  <textarea id="errgen-msg" rows="3" maxlength="140" placeholder="Type something funny...">Fatal exception: You are at 69.4% attendance. Please bribe your lab faculty immediately.</textarea>
+                </label>
+                <div class="errgen-row">
+                  <fieldset class="errgen-icons">
+                    <legend>Icon</legend>
+                    <label><input type="radio" name="errgen-icon" value="warn" checked><span>⚠ Warning</span></label>
+                    <label><input type="radio" name="errgen-icon" value="error"><span>✖ Critical</span></label>
+                    <label><input type="radio" name="errgen-icon" value="info"><span>ℹ Info</span></label>
+                  </fieldset>
+                  <label class="errgen-btn-label">Button Text
+                    <input type="text" id="errgen-btn-text" value="OK" maxlength="16">
+                  </label>
+                </div>
+                <div class="errgen-actions">
+                  <button type="submit" class="errgen-btn-primary">Spawn Popup</button>
+                  <button type="button" class="errgen-btn-dl" id="errgen-download">⬇ Download PNG Sticker</button>
+                </div>
+              </form>
+              <div class="errgen-preview-wrap">
+                <div class="xp-err-dialog errgen-preview" id="errgen-preview">
+                  <div class="xp-err-titlebar"><span id="errgen-prev-title">Attendance Error</span><span class="xp-err-x" aria-hidden="true">✕</span></div>
+                  <div class="xp-err-content">
+                    <span class="xp-err-badge is-warn" id="errgen-prev-badge" aria-hidden="true">⚠</span>
+                    <p id="errgen-prev-msg">Fatal exception: You are at 69.4% attendance. Please bribe your lab faculty immediately.</p>
+                  </div>
+                  <div class="xp-err-foot"><button type="button" id="errgen-prev-btn">OK</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 15. Secret USB Drive Folder (E:\SECRET_STASH) -->
+          <div class="xp-choreo-win xp-app-win" id="win-usbfolder" data-win-key="usbfolder">
+            <div class="wmp-titlebar">
+              <span>💾 E:\SECRET_STASH — Removable Disk</span>
+              <div class="xp-controls"><button type="button" class="xp-min" aria-label="Minimize">_</button><button type="button" class="xp-max" aria-label="Maximize">□</button><button type="button" class="xp-close" aria-label="Close">✕</button></div>
+            </div>
+            <div class="usb-folder-bar mono">Address: E:\SECRET_STASH\ · 3 classified items found</div>
+            <div class="usb-folder-grid">
+              <article class="usb-file-card">
+                <div class="usb-file-head mono">🎬 bloopers_2026.txt</div>
+                <ul class="usb-bloopers">
+                  <li><b>[01:14 AM]</b> Someone pushed <code>node_modules</code> straight to <code>main</code> 20 mins before the demo.</li>
+                  <li><b>[02:48 AM]</b> Council group call voted 14-0 on Comic Sans. Design lead left the server.</li>
+                  <li><b>[03:22 AM]</b> The turntable vinyl spun backwards because someone typed <code>-33.3</code> during testing.</li>
+                  <li><b>[04:05 AM]</b> "It works on my localhost" said 6 people in a row before Wi-Fi died at auditorium.</li>
+                </ul>
+              </article>
+              <article class="usb-file-card">
+                <div class="usb-file-head mono">🖼️ beta_ui_v0.1.png</div>
+                <div class="usb-beta-mock" aria-label="Mockup of early beta clubsite UI">
+                  <div class="ubm-bar"><span>KITE v0.1 ALPHA (DO NOT SHIP)</span><span>_ □ ✕</span></div>
+                  <div class="ubm-body">
+                    <div class="ubm-box">MARQUEE: "WELCOME TO KITE!!"</div>
+                    <div class="ubm-grid"><i></i><i></i><i></i></div>
+                    <small class="mono">rejected: too much neon green</small>
+                  </div>
+                </div>
+              </article>
+              <article class="usb-file-card">
+                <div class="usb-file-head mono">🤡 unreleased_memes.zip</div>
+                <div class="usb-meme-card">
+                  <div class="usb-meme-top">ME: "JUST ONE QUICK CSS FIX"</div>
+                  <div class="usb-meme-mid mono">git diff --stat<br>1 file changed, +412 -398</div>
+                  <div class="usb-meme-bot">ALSO ME AT 3:17 AM: SHIP IT</div>
+                </div>
+                <div class="usb-meme-card usb-meme-alt">
+                  <div class="usb-meme-top">POV: 74.9% ATTENDANCE</div>
+                  <div class="usb-meme-bot">PROF: "SEE YOU IN SUMMER TERM"</div>
+                </div>
+              </article>
+            </div>
+          </div>
+
           <!-- XP Start Menu (Two-Pane Luna Style) -->
           <div class="xp-start-menu" id="xp-start-menu" hidden>
             <div class="xp-start-head">
@@ -604,14 +1323,27 @@ or try XP Paint to leave your mark.
                 <button type="button" class="sm-item" data-open="terminal"><span>⌘</span><div><b>Terminal.cmd</b><small>Interactive KITE CLI</small></div></button>
                 <button type="button" class="sm-item" data-open="readme"><span>📝</span><div><b>ReadMe.txt</b><small>Manifesto &amp; v2020–26 log</small></div></button>
                 <button type="button" class="sm-item" data-open="paint"><span>🎨</span><div><b>XP Paint</b><small>Draw &amp; export artwork</small></div></button>
+                <button type="button" class="sm-item" data-open="leaderboard"><span>🏆</span><div><b>Leaderboard</b><small>Secrets Found rankings</small></div></button>
+                <button type="button" class="sm-item" data-open="messenger"><span>💬</span><div><b>KITE Messenger</b><small>FAQ chat &amp; Nudge!</small></div></button>
+                <button type="button" class="sm-item" data-open="winamp"><span>⚡</span><div><b>Winamp EQ</b><small>3-band live audio deck</small></div></button>
+                <button type="button" class="sm-item" data-open="arcade"><span>🪁</span><div><b>KiteRun.exe</b><small>Arcade &amp; Sweeper</small></div></button>
+                <button type="button" class="sm-item" data-open="pass"><span>🪪</span><div><b>ID Pass.exe</b><small>Story PNG generator</small></div></button>
+                <button type="button" class="sm-item" data-open="errorgen"><span>⚠️</span><div><b>ErrorGen.exe</b><small>XP error sticker maker</small></div></button>
               </div>
               <div class="xp-start-right">
+                <button type="button" class="sm-link" data-open="recycle">Recycle Bin</button>
+                <button type="button" class="sm-link" data-open="display">Display Properties</button>
+                <button type="button" class="sm-link" id="sm-summon-kitey">Summon Kitey ✈️</button>
+                <button type="button" class="sm-link" id="sm-late-night">Late-Night Mode 🌙</button>
+                <hr>
                 <button type="button" class="sm-link" data-jump="#events">Alleyway Events</button>
                 <button type="button" class="sm-link" data-jump="#what-we-do">Scrapbook Diary</button>
                 <button type="button" class="sm-link" data-jump="#about">Vinyl Turntable</button>
                 <hr>
                 <button type="button" class="sm-link" id="sm-bios">BIOS Setup (F2)</button>
                 <button type="button" class="sm-link" data-jump="#contact">Contact &amp; Map</button>
+                <hr>
+                <button type="button" class="sm-link sm-join" id="sm-join-kite">🚀 Join KITE 2026–27</button>
               </div>
             </div>
             <div class="xp-start-foot">
@@ -638,7 +1370,8 @@ or try XP Paint to leave your mark.
           <div class="xp-balloon" id="xp-balloon" hidden role="status">
             <button type="button" class="balloon-close" id="balloon-close" aria-label="Dismiss tip">✕</button>
             <strong>Welcome to KITE OS</strong>
-            <p>Click any icon, drag windows, or open <b>Start</b> to launch Terminal, ReadMe, or Paint!</p>
+            <p>Click any icon, drag windows, or open <b>Start</b> for Terminal, ReadMe, or Paint.</p>
+            <button type="button" class="balloon-cta" id="balloon-join">Join KITE 2026–27 ↗</button>
           </div>
 
           <!-- 4. XP Shutdown & Safe to Turn Off -->
@@ -663,7 +1396,20 @@ or try XP Paint to leave your mark.
               <button type="button" class="xp-task-btn" id="tb-terminal" data-win="terminal" hidden>⌘ Terminal.cmd</button>
               <button type="button" class="xp-task-btn" id="tb-readme" data-win="readme" hidden>📝 ReadMe.txt</button>
               <button type="button" class="xp-task-btn" id="tb-paint" data-win="paint" hidden>🎨 XP Paint</button>
+              <button type="button" class="xp-task-btn" id="tb-leaderboard" data-win="leaderboard" hidden>🏆 Leaderboard</button>
+              <button type="button" class="xp-task-btn" id="tb-recycle" data-win="recycle" hidden>🗑️ Recycle Bin</button>
+              <button type="button" class="xp-task-btn" id="tb-messenger" data-win="messenger" hidden>💬 Messenger</button>
+              <button type="button" class="xp-task-btn" id="tb-winamp" data-win="winamp" hidden>⚡ Winamp EQ</button>
+              <button type="button" class="xp-task-btn" id="tb-arcade" data-win="arcade" hidden>🪁 KiteRun</button>
+              <button type="button" class="xp-task-btn" id="tb-pass" data-win="pass" hidden>🪪 ID Pass</button>
+              <button type="button" class="xp-task-btn" id="tb-errorgen" data-win="errorgen" hidden>⚠️ ErrorGen</button>
+              <button type="button" class="xp-task-btn" id="tb-usbfolder" data-win="usbfolder" hidden>💾 E:\SECRET</button>
+              <button type="button" class="xp-task-btn" id="tb-display" data-win="display" hidden>🖥️ Display</button>
             </div>
+            <button type="button" class="xp-tray-icon" id="kitey-tray-btn" title="Summon Kitey desktop assistant" aria-label="Summon Kitey assistant">✈️</button>
+            <button type="button" class="xp-task-btn tva-task-btn mono" id="tva-open-btn" aria-expanded="false" aria-controls="tva-timeline-win" title="Open TVA Sacred Timeline">
+              <span class="tva-ico" aria-hidden="true">⧗</span> TVA Timeline
+            </button>
             <button type="button" class="xp-tray mono" id="xp-clock" aria-expanded="false" aria-controls="xp-calendar" title="Click for date & calendar">22:54</button>
           </div>
         </div>
@@ -692,9 +1438,9 @@ or try XP Paint to leave your mark.
               <h3 class="bios-section-title">Contact Us</h3>
               <ul class="bios-list">
                 <li>
-                  <a class="bios-row" href="mailto:kite.srmrmp@gmail.com">
+                  <a class="bios-row" id="bios-email-row" href="mailto:kite.srmrmp@gmail.com">
                     <span class="bios-key">E-Mail Address</span>
-                    <span class="bios-val">[kite.srmrmp@gmail.com]</span>
+                    <span class="bios-val" id="bios-email-val">[kite.srmrmp@gmail.com]</span>
                   </a>
                 </li>
                 <li>
@@ -751,6 +1497,12 @@ or try XP Paint to leave your mark.
 
           <div class="bios-col bios-col-right">
             <h3 class="bios-map-title">Location Map</h3>
+            <div class="bios-map-pins" role="group" aria-label="SRM Ramapuram campus landmarks">
+              <button type="button" class="bios-pin-btn active" data-pin="main" aria-pressed="true">Main Block</button>
+              <button type="button" class="bios-pin-btn" data-pin="auditorium" aria-pressed="false">Auditorium</button>
+              <button type="button" class="bios-pin-btn" data-pin="lab" aria-pressed="false">KITE Lab</button>
+              <button type="button" class="bios-pin-btn bios-pin-reset" id="bios-map-reset">Reset View</button>
+            </div>
             <div class="bios-map-wrap">
               <a class="bios-map-open"
                 href="https://www.google.com/maps/search/?api=1&amp;query=SRM+Institute+of+Science+and+Technology+Ramapuram+Campus+Bharathi+Salai+Chennai+600089"
@@ -769,6 +1521,11 @@ or try XP Paint to leave your mark.
         </div>
 
         <footer class="bios-page-footer">
+          <div class="bios-kbd-bar">
+            <span>[↑↓] Select</span>
+            <span>[ENTER] Open / Copy</span>
+            <button type="button" class="bios-f10-btn" id="bios-f10-reboot">[F10] Save &amp; Reboot</button>
+          </div>
           <p class="bios-font-credit">Web437 IBM BIOS font : VileR · CC BY-SA 4.0 · int10h.org</p>
           <p class="bios-copyright">© All rights reserved by KITE</p>
         </footer>
@@ -778,10 +1535,70 @@ or try XP Paint to leave your mark.
 
   <script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="firebase-bridge.js"></script>
   <script src="script.js"></script>
+
+  <!-- Floating Chapter Scrubber Rail -->
+  <nav class="chapter-rail mono" id="chapter-rail" aria-label="Page chapters">
+    <button type="button" class="rail-dot active" data-chapter="boot" aria-label="Jump to Boot"><span class="rail-tip">Boot</span><i></i></button>
+    <button type="button" class="rail-dot" data-chapter="vinyl" aria-label="Jump to Vinyl"><span class="rail-tip">Vinyl</span><i></i></button>
+    <button type="button" class="rail-dot" data-chapter="diary" aria-label="Jump to Diary"><span class="rail-tip">Diary</span><i></i></button>
+    <button type="button" class="rail-dot" data-chapter="alley" aria-label="Jump to Alley"><span class="rail-tip">Alley</span><i></i></button>
+    <button type="button" class="rail-dot" data-chapter="xp" aria-label="Jump to XP Desktop"><span class="rail-tip">XP</span><i></i></button>
+    <button type="button" class="rail-dot" data-chapter="bios" aria-label="Jump to BIOS"><span class="rail-tip">BIOS</span><i></i></button>
+  </nav>
 
   <!-- Global Easter Egg Toast -->
   <div class="egg-toast mono" id="egg-toast" hidden role="status" aria-live="polite"></div>
+
+  <!-- Infinity Gauntlet 6-Stone Multiverse Bar -->
+  <aside class="gauntlet-bar" id="gauntlet-bar" aria-label="Infinity Gauntlet Multiverse Theme Switcher">
+    <span class="gauntlet-label mono" aria-hidden="true">∞</span>
+    <button type="button" class="inf-stone stone-space" data-stone="space" aria-pressed="false" title="Space Stone (Blue): Warp-scroll stars"><span class="stone-tip mono">Space</span></button>
+    <button type="button" class="inf-stone stone-reality" data-stone="reality" aria-pressed="false" title="Reality Stone (Red): Crimson noir shift"><span class="stone-tip mono">Reality</span></button>
+    <button type="button" class="inf-stone stone-time" data-stone="time" aria-pressed="false" title="Time Stone (Green): Rewind vinyl & animations"><span class="stone-tip mono">Time</span></button>
+    <button type="button" class="inf-stone stone-power" data-stone="power" aria-pressed="false" title="Power Stone (Purple): Bass pulse & neon strobe"><span class="stone-tip mono">Power</span></button>
+    <button type="button" class="inf-stone stone-mind" data-stone="mind" aria-pressed="false" title="Mind Stone (Yellow): Highlight Easter eggs"><span class="stone-tip mono">Mind</span></button>
+    <button type="button" class="inf-stone stone-soul" data-stone="soul" aria-pressed="false" title="Soul Stone (Orange): Warm sepia diary & council"><span class="stone-tip mono">Soul</span></button>
+  </aside>
+
+  <!-- Space Stone Warp Starfield Canvas -->
+  <canvas class="space-stars-canvas" id="space-stars-canvas" aria-hidden="true"></canvas>
+
+  <!-- Iron Man Stark Mark-HUD Overlay & Cursor Reticle -->
+  <div class="stark-hud" id="stark-hud" aria-hidden="true" hidden>
+    <div class="stark-reticle" id="stark-reticle">
+      <svg viewBox="0 0 120 120" width="92" height="92">
+        <circle cx="60" cy="60" r="46" class="sr-outer"/>
+        <circle cx="60" cy="60" r="34" class="sr-mid"/>
+        <circle cx="60" cy="60" r="14" class="sr-inner"/>
+        <path d="M60 4v14M60 102v14M4 60h14M102 60h14" class="sr-tick"/>
+      </svg>
+      <span class="sr-tag mono" id="stark-hover-tag">SCANNING</span>
+    </div>
+    <div class="stark-telemetry mono">
+      <div><b>MARK-VII HUD</b> <span class="stark-live">● ONLINE</span></div>
+      <div>RPM: <span id="stark-rpm">33.3</span></div>
+      <div>SCROLL: <span id="stark-scroll">0%</span></div>
+      <div>FPS: <span id="stark-fps">60</span></div>
+      <div>SECRETS: <span id="stark-secrets">0</span></div>
+    </div>
+  </div>
+
+  <!-- Spider-Man Web-Shoot Elastic Strand Layer -->
+  <svg class="spidey-web-svg" id="spidey-web-svg" aria-hidden="true"></svg>
+  <div class="spidey-mode-pill mono" id="spidey-mode-pill" hidden>
+    WEB MODE ACTIVE · Click &amp; drag any element · <button type="button" id="spidey-exit-btn">Exit</button>
+  </div>
+
+  <!-- Thor Lightning Flash & Spark Canvas -->
+  <div class="thor-lightning-flash" id="thor-lightning-flash" aria-hidden="true"></div>
+  <canvas class="thor-sparks-canvas" id="thor-sparks-canvas" aria-hidden="true"></canvas>
+
+  <!-- Infinity Gauntlet Full-Screen Glow -->
+  <div class="gauntlet-glow-overlay" id="gauntlet-glow-overlay" aria-hidden="true">
+    <div class="gauntlet-snap-badge mono">ALL 6 STONES ALIGNED · MULTIVERSE UNLOCKED</div>
+  </div>
 
   <!-- Harmless Retro Windows XP BSOD Overlay -->
   <div class="xp-bsod mono" id="xp-bsod" hidden role="alertdialog" aria-label="Windows XP Blue Screen Easter Egg">
