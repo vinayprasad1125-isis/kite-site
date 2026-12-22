@@ -341,21 +341,9 @@
           <audio id="turntable-audio" src="assets/turntable-song.mp3" preload="auto" loop></audio>
         </div>
 
-        <!-- KITE Knockout Mask Layer -->
-        <div class="kite-mask-layer" id="kite-mask-layer">
-          <svg class="kite-svg" id="kite-svg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice">
-            <defs>
-              <mask id="kite-knockout">
-                <rect width="1200" height="600" fill="white" />
-                <text x="600" y="340" text-anchor="middle" dominant-baseline="middle"
-                  font-family="'DM Sans', sans-serif" font-weight="800" font-size="250" letter-spacing="18"
-                  fill="black">KITE</text>
-              </mask>
-            </defs>
-            <rect width="1200" height="600" fill="#050505" mask="url(#kite-knockout)" />
-          </svg>
-          <div class="scroll-cue mono" id="scroll-cue">SCROLL TO EXPLORE ↓</div>
-        </div>
+        <!-- KITE Knockout Mask Layer (viewport-locked canvas — zero GPU tile artifacts) -->
+        <canvas class="kite-mask-layer" id="kite-mask-layer" aria-hidden="true"></canvas>
+        <div class="scroll-cue mono" id="scroll-cue">SCROLL TO EXPLORE ↓</div>
       </div>
     </section>
 

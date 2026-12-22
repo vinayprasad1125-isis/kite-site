@@ -764,8 +764,48 @@ function showEggToast(msg, secretId = null) {
 
 /* --- Home -> About: KITE Knockout Zoom & Interactive Spinning Turntable --- */
 const storyStage = document.querySelector('#home');
-const kiteSvg = document.querySelector('#kite-svg');
-const kiteLayer = document.querySelector('#kite-mask-layer');
+const kiteCanvas = document.querySelector('#kite-mask-layer');
+const kiteCtx = kiteCanvas?.getContext ? kiteCanvas.getContext('2d') : null;
+let lastKiteDrawKey = '';
+
+function drawKiteKnockout(scale, alpha) {
+  if (!kiteCanvas || !kiteCtx) return;
+  if (alpha <= 0.01) {
+    kiteCanvas.style.visibility = 'hidden';
+    kiteCanvas.style.opacity = '0';
+    return;
+  }
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (kiteCanvas.width !== targetW || kiteCanvas.height !== targetH) {
+    kiteCanvas.width = targetW;
+    kiteCanvas.height = targetH;
+    lastKiteDrawKey = '';
+  }
+  const drawKey = `${targetW}x${targetH}:${scale.toFixed(2)}`;
+  if (drawKey !== lastKiteDrawKey) {
+    lastKiteDrawKey = drawKey;
+    kiteCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    kiteCtx.globalCompositeOperation = 'source-over';
+    kiteCtx.fillStyle = '#050505';
+    kiteCtx.fillRect(0, 0, w, h);
+
+    // Punch crisp KITE knockout directly out of black layer (zero GPU mask/tile limits)
+    const baseSize = Math.max(120, Math.min(340, w * 0.24));
+    const fontSize = baseSize * scale;
+    kiteCtx.globalCompositeOperation = 'destination-out';
+    kiteCtx.font = `800 ${fontSize}px "DM Sans", sans-serif`;
+    kiteCtx.textAlign = 'center';
+    kiteCtx.textBaseline = 'middle';
+    kiteCtx.fillStyle = '#000000';
+    kiteCtx.fillText('KITE', w * 0.5, h * 0.52);
+  }
+  kiteCanvas.style.visibility = 'visible';
+  kiteCanvas.style.opacity = String(alpha);
+}
 const scrollCue = document.querySelector('#scroll-cue');
 const vinylDisc = document.querySelector('#vinyl-disc');
 const turntableAudio = document.querySelector('#turntable-audio');
@@ -1387,7 +1427,7 @@ function animateTurntable() {
   }
 
   // Scroll progress through .story-stage
-  if (storyStage && kiteSvg) {
+  if (storyStage && kiteCanvas) {
     const rect = storyStage.getBoundingClientRect();
     const vh = window.innerHeight;
     if (rect.bottom < -120 || rect.top > vh + 120) {
@@ -1443,13 +1483,11 @@ function animateTurntable() {
     if (navEl) navEl.classList.toggle('collapsed', window.scrollY > 40);
     if (scrollCue) scrollCue.style.opacity = p > 0.04 ? '0' : '1';
 
-    // KITE knockout zoom (0 -> 0.36)
+    // KITE knockout zoom (0 -> 0.36) — viewport-locked canvas, zero clipping or black boxes
     const zoomP = Math.min(1, p / 0.36);
-    const scale = 1 + Math.pow(zoomP, 2.3) * 32;
-    kiteSvg.style.transform = `scale(${scale})`;
-    const fade = p > 0.3 ? Math.max(0, 1 - (p - 0.3) / 0.08) : 1;
-    kiteLayer.style.opacity = String(fade);
-    kiteLayer.style.visibility = fade <= 0.01 ? 'hidden' : 'visible';
+    const scale = 1 + Math.pow(zoomP, 2.2) * 18;
+    const fade = p > 0.28 ? Math.max(0, 1 - (p - 0.28) / 0.08) : 1;
+    drawKiteKnockout(scale, fade);
 
     // 3-Chapter Vinyl Label Transitions
     const ch = p < 0.56 ? 1 : p < 0.78 ? 2 : 3;
@@ -2216,6 +2254,16 @@ const alleyCamera = document.querySelector('#alley-camera');
 const alleyMinimap = document.querySelector('#alley-minimap');
 
 if (alleyWall) {
+  // Split brick wall into 6 GPU-safe 100vw segments (eliminates missing tile dropouts)
+  const segFrag = document.createDocumentFragment();
+  for (let s = 0; s < 6; s += 1) {
+    const seg = document.createElement('div');
+    seg.className = 'alley-brick-seg';
+    seg.style.left = `${s * 100}vw`;
+    segFrag.appendChild(seg);
+  }
+  alleyWall.appendChild(segFrag);
+
   events.forEach((e, i) => {
     const poster = document.createElement('div');
     poster.className = 'alley-poster';
@@ -2472,6 +2520,8 @@ let cachedRays = null;
 let cachedPools = null;
 const rayLeftVw = [];
 
+let lastAlleyPan = -1;
+let lastTiltKey = '';
 function updateAlleyWall() {
   if (!alleyStage || !alleyWorld) {
     requestAnimationFrame(updateAlleyWall);
@@ -2490,7 +2540,11 @@ function updateAlleyWall() {
   const p = Math.max(0, Math.min(1, -rect.top / maxScroll));
 
   const maxPanVw = 460;
-  alleyWorld.style.transform = `translate3d(${(-p * maxPanVw).toFixed(2)}vw, 0, 0)`;
+  const panVw = p * maxPanVw;
+  if (Math.abs(panVw - lastAlleyPan) > 0.02) {
+    lastAlleyPan = panVw;
+    alleyWorld.style.transform = `translate3d(${-panVw.toFixed(2)}vw, 0, 0)`;
+  }
 
   const idx = Math.min(events.length - 1, Math.floor(p * events.length));
   if (idx !== lastEventIdx) {
@@ -2508,37 +2562,39 @@ function updateAlleyWall() {
 
   curTiltX += (targetTiltX - curTiltX) * 0.08;
   curTiltY += (targetTiltY - curTiltY) * 0.08;
-  if (alleyWall) {
-    if (!cachedRays) {
-      cachedRays = [...alleyWall.querySelectorAll('.alley-sunray')];
-      cachedPools = [...document.querySelectorAll('.alley-sidewalk .alley-floor-light')];
-      cachedRays.forEach((ray) => {
-        rayLeftVw.push(parseFloat(ray.style.left) || 50);
+  const tiltKey = `${curTiltX.toFixed(2)},${curTiltY.toFixed(2)},${panVw.toFixed(1)}`;
+  if (tiltKey !== lastTiltKey) {
+    lastTiltKey = tiltKey;
+    if (alleyWall) {
+      if (!cachedRays) {
+        cachedRays = [...alleyWall.querySelectorAll('.alley-sunray')];
+        cachedPools = [...document.querySelectorAll('.alley-sidewalk .alley-floor-light')];
+        cachedRays.forEach((ray) => {
+          rayLeftVw.push(parseFloat(ray.style.left) || 50);
+        });
+      }
+      cachedRays.forEach((ray, i) => {
+        const relX = Math.max(-1.5, Math.min(1.5, ((rayLeftVw[i] + 15 - panVw) - 50) / 50));
+        if (Math.abs(relX) > 1.45) return;
+        const angle = -13 + curTiltY * 0.48 - relX * 3.8;
+        const scaleY = Math.max(0.9, Math.min(1.12, 1 - curTiltX * 0.008));
+        const sheen = Math.max(0.55, Math.min(1.0, 0.88 - Math.abs(relX) * 0.14 + curTiltX * 0.006));
+
+        ray.style.transform = `translate3d(${(curTiltY * 1.4).toFixed(1)}px, 0, 46px) rotate(${angle.toFixed(2)}deg) scaleY(${scaleY.toFixed(3)})`;
+        ray.style.opacity = sheen.toFixed(2);
+
+        const pool = cachedPools[i];
+        if (pool) {
+          const shiftX = curTiltY * 3.4 - relX * 20;
+          const scalePool = Math.max(0.88, Math.min(1.2, 1 + Math.abs(curTiltY) * 0.01));
+          pool.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${(curTiltX * 0.7).toFixed(1)}px, 9px) scaleX(${scalePool.toFixed(2)})`;
+          pool.style.opacity = Math.max(0.45, Math.min(0.95, sheen * 0.9)).toFixed(2);
+        }
       });
     }
-    const panVw = p * maxPanVw;
-    cachedRays.forEach((ray, i) => {
-      // Pure-math relative horizontal position (zero forced getBoundingClientRect reflow!)
-      const relX = Math.max(-1.5, Math.min(1.5, ((rayLeftVw[i] + 15 - panVw) - 50) / 50));
-      if (Math.abs(relX) > 1.45) return;
-      const angle = -13 + curTiltY * 0.48 - relX * 3.8;
-      const scaleY = Math.max(0.9, Math.min(1.12, 1 - curTiltX * 0.008));
-      const sheen = Math.max(0.55, Math.min(1.0, 0.88 - Math.abs(relX) * 0.14 + curTiltX * 0.006));
-
-      ray.style.transform = `translate3d(${(curTiltY * 1.4).toFixed(1)}px, 0, 46px) rotate(${angle.toFixed(2)}deg) scaleY(${scaleY.toFixed(3)})`;
-      ray.style.opacity = sheen.toFixed(2);
-
-      const pool = cachedPools[i];
-      if (pool) {
-        const shiftX = curTiltY * 3.4 - relX * 20;
-        const scalePool = Math.max(0.88, Math.min(1.2, 1 + Math.abs(curTiltY) * 0.01));
-        pool.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${(curTiltX * 0.7).toFixed(1)}px, 9px) scaleX(${scalePool.toFixed(2)})`;
-        pool.style.opacity = Math.max(0.45, Math.min(0.95, sheen * 0.9)).toFixed(2);
-      }
-    });
-  }
-  if (alleyCamera) {
-    alleyCamera.style.transform = `translate3d(${(-curTiltY * 1.4).toFixed(1)}px, ${(curTiltX * 1.4).toFixed(1)}px, 0) rotateX(${curTiltX.toFixed(2)}deg) rotateY(${curTiltY.toFixed(2)}deg)`;
+    if (alleyCamera) {
+      alleyCamera.style.transform = `translate3d(${(-curTiltY * 1.4).toFixed(1)}px, ${(curTiltX * 1.4).toFixed(1)}px, 0) rotateX(${curTiltX.toFixed(2)}deg) rotateY(${curTiltY.toFixed(2)}deg)`;
+    }
   }
   requestAnimationFrame(updateAlleyWall);
 }
