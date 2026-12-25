@@ -3436,6 +3436,102 @@ const termInput = document.querySelector('#term-input');
 const termHistory = [];
 let termHistIdx = 0;
 
+/* --- Terminal Composer Tribute Audio Clips (with smooth fade-out) --- */
+const TERMINAL_TRIBUTES = {
+  raaja: {
+    src: 'assets/raaja-thenpaandi-cheemayile.mp3',
+    fallbackDur: 11.89,
+    msg: 'Maestro Ilaiyaraaja — Thenpaandi Cheemayile'
+  },
+  arr: {
+    src: 'assets/arr-new-york-nagaram.mp3',
+    fallbackDur: 11.89,
+    msg: 'A.R. Rahman — New York Nagaram'
+  },
+  anirudh: {
+    src: 'assets/anirudh-once-upon-a-time.mp3',
+    fallbackDur: 8.92,
+    msg: 'Anirudh — Once Upon a Time (full mass energy mode!)'
+  }
+};
+const tributeAudioMap = {};
+let activeTributeAudio = null;
+let tributeFadeRaf = null;
+
+function stopTributeFade() {
+  if (tributeFadeRaf !== null) {
+    cancelAnimationFrame(tributeFadeRaf);
+    tributeFadeRaf = null;
+  }
+}
+
+function playTributeClip(key) {
+  const cfg = TERMINAL_TRIBUTES[key];
+  if (!cfg) return;
+
+  const peakVol = 0.85;
+  const fadeInSec = 0.12;
+  const fadeOutSec = 2.8;
+
+  stopTributeFade();
+  if (activeTributeAudio) {
+    activeTributeAudio.pause();
+    activeTributeAudio.currentTime = 0;
+    activeTributeAudio.volume = 0;
+  }
+
+  let audio = tributeAudioMap[key];
+  if (!audio) {
+    audio = new Audio(cfg.src);
+    audio.preload = 'none';
+    tributeAudioMap[key] = audio;
+  }
+  activeTributeAudio = audio;
+  audio.currentTime = 0;
+  audio.volume = 0;
+
+  const stepFade = () => {
+    if (activeTributeAudio !== audio || audio.paused || audio.ended) {
+      stopTributeFade();
+      return;
+    }
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0
+      ? audio.duration
+      : cfg.fallbackDur;
+    const t = audio.currentTime;
+    const fadeOutStart = Math.max(fadeInSec, dur - fadeOutSec);
+
+    if (t < fadeInSec) {
+      audio.volume = peakVol * (t / fadeInSec);
+    } else if (t >= fadeOutStart) {
+      const p = Math.min(1, (t - fadeOutStart) / Math.max(0.01, dur - fadeOutStart));
+      // Smooth cosine ease-out
+      audio.volume = peakVol * 0.5 * (1 + Math.cos(Math.PI * p));
+    } else {
+      audio.volume = peakVol;
+    }
+
+    tributeFadeRaf = requestAnimationFrame(stepFade);
+  };
+
+  audio.onended = () => {
+    if (activeTributeAudio === audio) stopTributeFade();
+    audio.currentTime = 0;
+    audio.volume = 0;
+  };
+
+  const playPromise = audio.play();
+  if (playPromise && typeof playPromise.then === 'function') {
+    playPromise.then(() => {
+      tributeFadeRaf = requestAnimationFrame(stepFade);
+    }).catch(() => {
+      stopTributeFade();
+    });
+  } else {
+    tributeFadeRaf = requestAnimationFrame(stepFade);
+  }
+}
+
 function printTerm(text, className = '') {
   if (!termOut) return;
   const line = document.createElement('div');
@@ -3544,15 +3640,10 @@ termForm?.addEventListener('submit', (e) => {
     ].join('\n'));
     showEggToast('J.A.R.V.I.S. online — I love you 3000.', 'cmd-jarvis');
   } else if (cmd === 'raaja' || cmd === 'arr' || cmd === 'anirudh') {
-    const tributes = {
-      raaja: { msg: 'Maestro Ilaiyaraaja — timeless flute warmth.', notes: [[523.25, 0, 0.22], [587.33, 0.18, 0.22], [659.25, 0.36, 0.28], [783.99, 0.6, 0.48]] },
-      arr: { msg: 'A.R. Rahman — Mozart of Madras.', notes: [[440, 0, 0.26], [523.25, 0.22, 0.26], [659.25, 0.44, 0.34], [587.33, 0.72, 0.52]] },
-      anirudh: { msg: 'Anirudh — full mass energy mode!', notes: [[220, 0, 0.12, 'sawtooth'], [261.63, 0.12, 0.12, 'sawtooth'], [293.66, 0.24, 0.12, 'sawtooth'], [329.63, 0.36, 0.24, 'sawtooth']] }
-    };
-    const tr = tributes[cmd];
-    soundEngine.playMotif(tr.notes);
-    printTerm(`♪ Tribute: ${tr.msg}`);
-    showEggToast(`♪ ${tr.msg}`, `cmd-${cmd}`);
+    const msg = TERMINAL_TRIBUTES[cmd].msg;
+    playTributeClip(cmd);
+    printTerm(`♪ Tribute: ${msg}`);
+    showEggToast(`♪ ${msg}`, `cmd-${cmd}`);
   } else if (cmd === 'messi' || cmd === 'lm10' || cmd === 'goat') {
     soundEngine.playMotif([[523.25, 0, 0.16], [659.25, 0.12, 0.16], [783.99, 0.24, 0.24], [1046.5, 0.42, 0.48]]);
     printTerm([
